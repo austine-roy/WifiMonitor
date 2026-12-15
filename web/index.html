@@ -1,0 +1,641 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CareHub – Live monitor</title>
+<script src="/theme.js"></script>
+<script src="/i18n.js"></script>
+<link rel="stylesheet" href="/app.css">
+<link rel="icon" href="/favicon.svg">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/icon-192.png">
+<meta name="theme-color" content="#0d2433">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<style>
+  main{display:grid;grid-template-columns:minmax(0,1fr) 380px;gap:14px;padding:14px 20px;align-items:start}
+  main>*{min-width:0}   /* a long one-line filter row must scroll, not widen the page */
+  .summary{display:flex;gap:8px;flex-wrap:wrap;padding:10px 20px 0}
+  .summary .chip{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:6px 12px;display:flex;gap:8px;align-items:baseline}
+  .summary .chip b{font-size:18px;font-variant-numeric:tabular-nums}
+  .summary .chip{cursor:pointer;font:inherit;color:var(--ink)}
+  .summary .chip:hover{border-color:var(--accent)}
+  .summary .chip.on{outline:2px solid var(--accent);outline-offset:-1px}
+  .filters .search{flex:1;min-width:160px;max-width:280px}
+  .filters .sep{width:10px}
+  .card .ackbtn{margin-top:8px;width:100%}
+  .card .rc{margin-top:6px;font-size:11.5px;color:var(--muted)}
+  .card .rc.due{color:var(--warn);font-weight:650}
+  .legend{display:flex;gap:14px;flex-wrap:wrap;align-items:center;padding:6px 20px 0;font-size:12.5px;color:var(--muted)}
+  .tour-ring{position:fixed;z-index:120;border-radius:12px;box-shadow:0 0 0 4px var(--accent),0 0 0 9999px rgba(8,16,24,.62);transition:all .25s;pointer-events:none}
+  .tour-tip{position:fixed;z-index:121;width:min(330px,92vw);background:var(--panel);color:var(--ink);border-radius:12px;padding:14px 16px;box-shadow:0 10px 30px rgba(0,0,0,.35)}
+  .tour-tip .t{font-weight:700;font-size:15px;margin-bottom:4px}
+  .tour-tip p{margin:0 0 10px;font-size:14px;line-height:1.45}
+  .legend i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:5px;vertical-align:-1px}
+  .setup{margin-bottom:12px;padding:12px 14px}
+  .setup .bar{height:6px;background:var(--grid);border-radius:4px;overflow:hidden;margin:6px 0 8px}
+  .setup .bar i{display:block;height:100%;background:var(--ok)}
+  .setup .step{display:flex;gap:10px;align-items:flex-start;padding:7px 0;border-top:1px solid var(--line)}
+  .setup .step .ic{font-size:16px;line-height:1.2}
+  .setup .step.done{opacity:.6}
+  .setup .step .why{font-size:12.5px;color:var(--muted)}
+  .drawer-act{display:flex;flex-direction:column;gap:8px}
+  .drawer-act .ra{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:8px 10px;border-radius:8px;background:var(--crit-tint);border:1px solid var(--line)}
+  .drawer-act .ra.warning{background:var(--warn-tint)}
+  .range button.on{background:var(--on);color:#fff;border-color:var(--on)}
+  .filters{display:flex;gap:6px;align-items:center;margin-bottom:10px;flex-wrap:wrap}
+  .filters button.on{background:var(--on);color:#fff;border-color:var(--on)}
+  .floor-title{font-size:12px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.5px;margin:12px 0 6px}
+  .rooms{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:10px}
+  .card{background:var(--panel);border:1px solid var(--line);border-left:5px solid var(--ok);border-radius:var(--radius);padding:10px 12px;cursor:pointer;box-shadow:var(--shadow);
+    transition:transform .25s var(--ease),box-shadow .35s var(--ease),background-color .5s var(--ease),border-color .5s var(--ease);
+    animation:rise .5s var(--ease-out) both;animation-delay:calc(var(--i, 0) * 22ms)}
+  .card:hover{transform:translateY(-3px);box-shadow:0 14px 30px -14px rgba(0,0,0,.55)}
+  html[data-theme=dark] .card:hover{border-color:#2c3850}
+  .card .v.tick{animation:valueflash .9s var(--ease-out)}
+  .motion i{transition:width .6s var(--ease)}
+  .card.warning{border-left-color:var(--warn);background:var(--warn-tint)}
+  .card.critical{border-left-color:var(--crit);background:var(--crit-tint);animation:rise .5s var(--ease-out) both,pulse 1.6s ease-in-out .5s infinite}
+  .card.shown{animation:none}
+  .card.shown.critical{animation:pulse 1.6s ease-in-out infinite}
+  .card.offline{border-left-color:var(--off);opacity:.8}
+  @keyframes pulse{0%,100%{box-shadow:0 0 0 0 var(--glow-crit, rgba(192,28,40,.45))}50%{box-shadow:0 0 0 7px rgba(192,28,40,0),0 0 28px -6px var(--glow-crit, rgba(192,28,40,.3))}}
+  aside .alert{animation:slidein .4s var(--ease-out) both}
+  .card .top{display:flex;justify-content:space-between;align-items:center}
+  .card .rid{font-weight:750;font-size:15px}
+  .card .name{font-weight:600;margin:2px 0 8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .vit{display:flex;gap:14px}
+  .vit div{display:flex;flex-direction:column}
+  .vit .v{font-size:22px;font-weight:700;font-variant-numeric:tabular-nums;line-height:1.1}
+  .vit .u{font-size:11px;color:var(--muted)}
+  .vit .bad{color:var(--crit)}
+  .motion{height:4px;background:var(--grid);border-radius:3px;margin-top:8px;overflow:hidden}
+  .motion i{display:block;height:100%;background:#7fb7c9}
+  .card .al{margin-top:7px;font-size:12px;font-weight:650;color:var(--crit)}
+  .card.warning .al{color:var(--warn)}
+  aside .alert{padding:10px 14px;border-bottom:1px solid var(--line)}
+  aside .alert.critical{background:var(--crit-tint)}
+  aside .alert .t{font-weight:700}
+  aside .alert .meta{font-size:12px;color:var(--muted);margin:2px 0 6px}
+  aside .list{max-height:calc(100vh - 230px);overflow:auto}
+  #banner{display:none;position:sticky;top:61px;z-index:30;background:var(--banner, var(--crit));box-shadow:0 10px 30px -12px rgba(180,35,47,.7);animation:bannerin .45s var(--ease-out) both;color:#fff;padding:14px 20px;font-size:17px;font-weight:700;align-items:center;gap:14px}
+  #banner.on{display:flex}
+  #drawer{position:fixed;top:0;right:0;bottom:0;width:min(760px,100%);background:var(--panel);z-index:40;box-shadow:-20px 0 60px rgba(0,0,0,.35);
+    border-left:1px solid var(--line);transform:translateX(105%);transition:transform .45s var(--ease-out);overflow:auto;overscroll-behavior:contain}
+  #drawer.on{transform:none}
+  #drawer section{animation:rise .45s var(--ease-out) both}
+  #drawer section:nth-child(2){animation-delay:.05s} #drawer section:nth-child(3){animation-delay:.09s} #drawer section:nth-child(4){animation-delay:.13s}
+  #scrim{position:fixed;inset:0;z-index:39;background:rgba(4,7,12,.55);backdrop-filter:blur(2px);opacity:0;pointer-events:none;transition:opacity .4s var(--ease)}
+  #scrim.on{opacity:1;pointer-events:auto}
+  #drawer .hd{position:sticky;top:0;background:var(--panel);border-bottom:1px solid var(--line);padding:14px 18px;display:flex;align-items:center;gap:10px;z-index:2}
+  #drawer section{padding:12px 18px;border-bottom:1px solid var(--line)}
+  #drawer h3{font-size:13px;margin:0 0 8px;color:var(--muted);text-transform:uppercase;letter-spacing:.4px}
+  .scen button{margin:0 6px 6px 0}
+  #lost{display:none;position:sticky;top:61px;z-index:31;background:#5c0a10;color:#fff;padding:12px 20px;font-weight:700;align-items:center;gap:12px}
+  #lost.on{display:flex}
+  @media (max-width:1100px){main{grid-template-columns:minmax(0,1fr)}}
+  @media (max-width:700px){
+    main{padding:10px}
+    aside{order:-1}
+    aside .list{max-height:44vh;overflow:auto;overscroll-behavior:contain}  /* rooms stay reachable */
+    .summary{padding:8px 10px 0;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}
+    .summary::-webkit-scrollbar{display:none}
+    .summary .chip{padding:4px 8px;flex:0 0 auto}
+    .filters{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;padding-bottom:2px}
+    .filters::-webkit-scrollbar{display:none}
+    .filters button{flex:0 0 auto}
+    .filters .search{min-width:130px}
+    .rooms{grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
+    .card{padding:8px 10px}
+    .vit .v{font-size:19px}
+    header.top{flex-wrap:wrap;gap:8px;padding:8px 12px}
+    header.top nav{margin-left:0;order:3;width:100%;overflow-x:auto}
+    header.top .clock{display:none}
+    header.top{position:static}
+    .legend{padding:6px 10px 0;gap:10px}
+    .legend a{display:none}
+    #banner{font-size:14px;padding:9px 12px;gap:8px;top:0;flex-wrap:wrap}
+    #banner #bannerText{flex:1 1 60%;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+    #banner button{padding:6px 10px}
+    #lost{top:0}
+    #drawer section{padding:10px 12px}
+  }
+</style>
+</head>
+<body>
+<div id="lost">⚠️ <span data-t="Connection to CareHub lost – this screen is NOT receiving alerts. Check WiFi / server; continue manual rounds.">Connection to CareHub lost – this screen is NOT receiving alerts. Check WiFi / server; continue manual rounds.</span> <button class="small" onclick="location.reload()" data-t="Reconnect">Reconnect</button></div>
+<div id="banner"><span>🚨</span><span id="bannerText"></span><button id="bannerAck" style="margin-left:auto" title="Tell the team you are on your way">✋ <span data-t="I'm going">I'm going</span></button><button id="bannerMute" class="small" data-t="Silence 2 min">Silence 2 min</button></div>
+<div class="summary" id="summary"></div>
+<div class="legend noprint" id="legend"><span><i style="background:var(--ok)"></i><span data-t="all fine">all fine</span></span><span><i style="background:var(--warn)"></i><span data-t="needs a look">needs a look</span></span>
+  <span><i style="background:var(--crit)"></i><span data-t="emergency – go now">emergency – go now</span></span><span><i style="background:var(--off)"></i><span data-t="sensor not reporting">sensor not reporting</span></span>
+  <a href="#" onclick="tour(true);return false" style="margin-left:auto">🎓 <span data-t="Show me around">Show me around</span></a><a href="/help">❓ <span data-t="What do I do when an alert comes?">What do I do when an alert comes?</span></a></div>
+<main>
+  <div>
+    <div id="setupCard"></div>
+    <div class="filters" id="filters"></div>
+    <div id="floors"></div>
+  </div>
+  <aside class="panel">
+    <h2><span data-t="Active alerts">Active alerts</span> <span class="badge b-crit" id="critCount">0</span><span class="badge b-warn" id="warnCount">0</span>
+</h2>
+    <div id="dutyList" class="muted" style="padding:6px 14px;border-bottom:1px solid var(--line);font-size:12.5px"></div>
+    <div class="list" id="alerts"></div>
+  </aside>
+</main>
+<div id="scrim" onclick="closeRoom()"></div><div id="drawer"></div>
+
+<script src="/common.js"></script>
+<script>
+const S = { rooms: {}, alerts: [], floor: CH.store.get('floor', 'all'), filter: 'all', demo: false, muteUntil: 0, sound: CH.store.get('sound', '1') === '1', thr: {},
+  q: '', attention: CH.store.get('attention', '1') === '1', range: 6, rounds: {}, voice: CH.store.get('voice', '0') === '1' };
+function setFilter(k) {
+  S.filter = S.filter === k && k !== 'all' ? 'all' : k;            // tap again to clear
+  document.querySelectorAll('#filters [data-s]').forEach(x => x.classList.toggle('on', x.dataset.s === S.filter));
+  document.querySelectorAll('#summary .chip').forEach(x => x.classList.toggle('on', x.dataset.filter === S.filter && S.filter !== 'all'));
+  renderRooms();
+}
+
+const T = CH.t;
+document.querySelectorAll('[data-t]').forEach(e => { e.textContent = T(e.dataset.t); });
+const STATUS = { asleep: ['b-sleep', '😴 ' + T('Asleep')], awake: ['b-ok', T('Awake')], out_of_room: ['b-info', T('Out of room')], offline: ['b-off', T('Sensor offline')], unknown: ['b-off', '…'] };
+
+// phone alerts: Web Push when the server + browser support it (works with the app closed), else page notifications
+async function setupNotifyButton() {
+  const w = document.getElementById('ntfWrap');
+  const st = await CH.pushState();
+  if (st === 'on') { w.innerHTML = `<span class="badge b-ok" title="Critical alerts reach this device even when CareHub is closed">📱<span class="lb"> ${T('Push alerts on')}</span></span>`; return; }
+  if (st === 'off') {
+    w.innerHTML = `<button class="small" id="ntfBtn">📱<span class="lb"> ${T('Get alerts on this device')}</span></button>`;
+    document.getElementById('ntfBtn').onclick = async () => {
+      try { const r = await CH.enablePush(); const ok = r.results.some(x => x.ok);
+        CH.toast(ok ? '✓ Push alerts on – a test notification was sent' : '✗ Subscribed, but the test failed: ' + r.results.map(x => x.detail).join('; '), !ok);
+        setupNotifyButton(); } catch (e) { CH.toast(e.message, true, 10000); }
+    };
+    return;
+  }
+  // no Web Push (plain http, old browser, server without it): pop-ups only while the page is open
+  if ('Notification' in window && Notification.permission !== 'granted') {
+    w.innerHTML = `<button class="small" id="ntfBtn" title="${st === 'unsupported' && !window.isSecureContext ? 'Open CareHub via https:// to get alerts while the app is closed' : ''}">📱<span class="lb"> ${T('Enable alert notifications')}</span></button>`;
+    document.getElementById('ntfBtn').onclick = async () => { const r = await Notification.requestPermission(); if (r === 'granted') { w.innerHTML = ''; CH.notify('CareHub notifications on', 'Critical alerts will pop up while CareHub is open.'); } else CH.toast('Notifications blocked – allow them in the browser settings', true); };
+  }
+}
+
+const sndLabel = () => S.sound ? `🔔<span class="lb"> ${T('Sound on')}</span>` : `🔕<span class="lb"> ${T('Sound off')}</span>`;
+
+async function init() {
+  try { const n = sessionStorage.getItem('carehub.notice'); if (n) { sessionStorage.removeItem('carehub.notice'); setTimeout(() => CH.toast(n, false, 10000), 500); } } catch { }
+  const sum = await CH.api('/api/summary');
+  CH.header('dash', sum.facility, sum.me);
+  document.title = 'CareHub – ' + sum.facility;
+  S.demo = sum.demo;
+  const extra = document.getElementById('hdrExtra');
+  extra.innerHTML = (sum.demo ? '<span class="badge b-demo">DEMO<span class="lb"> – simulated data</span></span> ' : '') +
+    `<button class="small" id="sndBtn" title="Alarm sound on this screen">${sndLabel()}</button>` +
+    ` <button class="small" id="voiceBtn" title="Read new emergencies aloud on this screen">${S.voice ? '🗣' : '🔇'}<span class="lb"> ${S.voice ? T('Speak on') : T('Speak off')}</span></button>` +
+    ' <span id="ntfWrap"></span>';
+  setupNotifyButton();
+  document.getElementById('voiceBtn').onclick = e => { S.voice = !S.voice; CH.store.set('voice', S.voice ? '1' : '0');
+    e.currentTarget.innerHTML = `${S.voice ? '🗣' : '🔇'}<span class="lb"> ${S.voice ? T('Speak on') : T('Speak off')}</span>`;
+    if (S.voice) say(T('Spoken alerts are on.')); };
+  document.getElementById('sndBtn').onclick = e => { S.sound = !S.sound; CH.store.set('sound', S.sound ? '1' : '0'); e.currentTarget.innerHTML = sndLabel(); if (S.sound) beep(1); };
+  const fl = document.getElementById('filters');
+  fl.innerHTML = ['all', ...sum.floors].map(f => `<button data-f="${f}" class="${S.floor === f ? 'on' : ''}">${f === 'all' ? T('All floors') : T('Floor {f}', { f: CH.esc(f) })}</button>`).join('') +
+    '<span class="sep"></span>' + [['all', 'All rooms'], ['alert', 'With alerts'], ['asleep', 'Asleep'], ['awake', 'Awake'], ['out_of_room', 'Out of room'], ['offline', 'Offline']]
+      .map(([k, l]) => `<button data-s="${k}" class="${S.filter === k ? 'on' : ''}">${T(l)}</button>`).join('') +
+    `<span class="sep"></span><button id="sortBtn" title="Order rooms on each floor">${S.attention ? '⚠️ ' + T('Needs attention first') : '🔢 ' + T('Room number')}</button>
+     <input id="q" class="search" type="search" placeholder="${T('Search name or room')}  ( / )" autocomplete="off">`;
+  document.getElementById('q').oninput = e => { S.q = e.target.value.trim().toLowerCase(); renderRooms(); };
+  document.getElementById('sortBtn').onclick = e => { S.attention = !S.attention; CH.store.set('attention', S.attention ? '1' : '0');
+    e.currentTarget.textContent = S.attention ? '⚠️ ' + T('Needs attention first') : '🔢 ' + T('Room number'); renderRooms(); };
+  document.addEventListener('keydown', e => {
+    if (e.key === '/' && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) { e.preventDefault(); document.getElementById('q').focus(); }
+  });
+  document.getElementById('summary').onclick = e => { const c = e.target.closest('.chip'); if (c) setFilter(c.dataset.filter); };
+  fl.onclick = e => {
+    const b = e.target.closest('button'); if (!b) return;
+    if (b.dataset.f) { S.floor = b.dataset.f; CH.store.set('floor', S.floor); fl.querySelectorAll('[data-f]').forEach(x => x.classList.toggle('on', x === b)); }
+    if (b.dataset.s) return setFilter(b.dataset.s);
+    renderRooms();
+  };
+  (await CH.api('/api/rooms')).forEach(r => S.rooms[r.id] = r);
+  S.alerts = await CH.api('/api/alerts');
+  await loadRounds();
+  renderAll(); connect(); renderDuty(); renderSetup();
+  setInterval(() => loadRounds().then(() => Object.values(S.rooms).forEach(renderCard)), 60000);
+  setTimeout(() => tour(false), 1200);              // first visit on this device: short guided tour
+  window.addEventListener('carehub-duty', renderDuty);
+  setInterval(renderDuty, 60000);
+  setInterval(refreshSummary, 10000);
+  setInterval(() => { renderAlerts(); checkBanner(); }, 15000);
+}
+
+async function refreshSummary() {
+  try {
+    const s = await CH.api('/api/summary'); const c = s.counts;
+    document.getElementById('summary').innerHTML = [
+      ['Residents', c.rooms, '', 'all'], ['Asleep', c.asleep, 'b-sleep', 'asleep'], ['Awake', c.awake, 'b-ok', 'awake'], ['Out of room', c.out_of_room, 'b-info', 'out_of_room'],
+      ['Sensors offline', c.offline, c.offline ? 'b-off' : '', 'offline'], ['Critical alerts', c.critical, c.critical ? 'b-crit' : '', 'alert'], ['Warnings', c.warning, c.warning ? 'b-warn' : '', 'alert'],
+      ...(Object.values(S.rounds).some(x => x.interval_minutes > 0) ? [['Room checks due', Object.values(S.rounds).filter(x => x.overdue).length, Object.values(S.rounds).some(x => x.overdue) ? 'b-warn' : '', 'round']] : [])]
+      .map(([l, v, cls, f]) => `<button class="chip ${S.filter === f && f !== 'all' ? 'on' : ''}" data-filter="${f}" title="Show only these rooms"><b>${v}</b><span class="${cls ? 'badge ' + cls : 'muted'}">${T(l)}</span></button>`).join('');
+  } catch (e) { }
+}
+
+function connect() {
+  const es = new EventSource('/api/events');            // session cookie authenticates (no token in the URL)
+  es.addEventListener('room', e => { const r = JSON.parse(e.data); S.rooms[r.id] = r; renderCard(r); });
+  es.addEventListener('alert', e => {
+    const a = JSON.parse(e.data);
+    const i = S.alerts.findIndex(x => x.id === a.id);
+    const isNew = i < 0;
+    if (a.status === 'resolved') { if (!isNew) S.alerts.splice(i, 1); }
+    else if (isNew) S.alerts.unshift(a); else S.alerts[i] = a;
+    if (isNew && a.status === 'open') {
+      CH.toast(`${T('Room {room}', { room: a.room_id })} – ${a.resident}: ${CH.alertText(a)}`, a.severity === 'critical', a.severity === 'critical' ? 12000 : 6000);
+      if (a.severity === 'critical') { beep(3); setTimeout(() => sayAlert(a), 1200); } else if (a.severity === 'warning') beep(1);
+      if (a.severity !== 'info' && (document.hidden || !document.hasFocus()))
+        CH.notify(`${a.severity === 'critical' ? '🚨 ' + T('EMERGENCY') : '⚠️'} – ${T('Room {room}', { room: a.room_id })}`, `${a.resident}: ${CH.alertText(a)}`, '/', a.severity === 'critical');
+    }
+    renderAlerts(); checkBanner(); refreshSummary();
+  });
+  es.addEventListener('notify', e => { const n = JSON.parse(e.data); if (n.level > 0) { CH.toast('Escalated: ' + n.text, true, 10000); if (document.hidden) CH.notify('⏫ Escalated alert', n.text, '/', true); } });
+  es.addEventListener('config', () => setTimeout(() => location.reload(), 1200));
+  es.addEventListener('duty', renderDuty);
+  es.addEventListener('check', e => { const c = JSON.parse(e.data); S.rounds[c.room_id] = c; if (S.rooms[c.room_id]) renderCard(S.rooms[c.room_id]); refreshSummary(); });
+  es.addEventListener('family', e => {
+    const f = JSON.parse(e.data), r = S.rooms[f.room_id];
+    if (r) { r.family_unread = (r.family_unread || 0) + 1; renderCard(r); }
+    CH.toast(`💬 Message from ${f.from} (family, room ${f.room_id})`, false, 10000);
+    if (S.openRoom === f.room_id) openRoom(f.room_id);
+  });
+  es.addEventListener('notice', e => { const t = JSON.parse(e.data).text; try { sessionStorage.setItem('carehub.notice', t); } catch { } CH.toast(t, false, 10000); });
+  es.onerror = () => { if (!S.lostSince) S.lostSince = Date.now(); document.getElementById('facName').textContent = '⚠ connection lost – retrying…'; };
+  es.onopen = () => { S.lostSince = 0; document.getElementById('lost').classList.remove('on'); refreshSummary(); };
+  es.onmessage = () => { };
+  ['room', 'alert', 'ping'].forEach(ev => es.addEventListener(ev, () => { S.lastEvent = Date.now(); if (S.lostSince) { S.lostSince = 0; document.getElementById('lost').classList.remove('on'); } }));
+  S.lastEvent = Date.now();
+  setInterval(() => {
+    // no data for 45 s (server down, WiFi lost, laptop slept) = this screen is NOT safe to rely on
+    const stale = Date.now() - (S.lastEvent || 0) > 45000;
+    const lost = (S.lostSince && Date.now() - S.lostSince > 20000) || stale;
+    document.getElementById('lost').classList.toggle('on', !!lost);
+    if (lost && !S.lostNotified) { S.lostNotified = true; beep(2); CH.notify('⚠️ CareHub connection lost', 'This device is not receiving alerts.', '/', true); }
+    if (!lost) S.lostNotified = false;
+  }, 5000);
+}
+
+// ---- rooms ------------------------------------------------------------------
+function visible(r) {
+  if (S.floor !== 'all' && r.floor !== S.floor) return false;
+  if (S.q && !(r.id.toLowerCase().includes(S.q) || String(r.resident.name || '').toLowerCase().includes(S.q))) return false;
+  if (S.filter === 'alert') return r.alerts.length > 0;
+  if (S.filter === 'round') return !!(S.rounds[r.id] && S.rounds[r.id].overdue);
+  if (S.filter !== 'all') return r.status === S.filter;
+  return true;
+}
+// "needs attention first": unanswered critical, critical, warning, offline, out of room, rest
+function rank(r) {
+  const open = (r.alerts || []).some(a => a.status === 'open');
+  const due = S.rounds[r.id] && S.rounds[r.id].overdue;
+  return { critical: open ? 0 : 1, warning: 2, info: 4 }[r.level] ?? (r.status === 'offline' ? 3 : due ? 3.5 : r.status === 'out_of_room' ? 4 : 5);
+}
+let reorderT = null;
+function reorderSoon() { if (S.attention && !reorderT) reorderT = setTimeout(() => { reorderT = null; renderRooms(); }, 400); }
+// ---- first-visit tour ------------------------------------------------------------
+const TOUR = [['#summary', 1], ['#floors .card', 2], ['aside', 3], ['#dutyBtn', 4], ['#ntfWrap', 5]]
+  .map(([sel, n]) => [sel, T(`tour.${n}.t`), T(`tour.${n}.x`)]);
+function tour(force) {
+  if (!force && CH.store.get('tour1', '') === 'done') return;
+  const steps = TOUR.filter(([sel]) => { const e = document.querySelector(sel); return e && e.getBoundingClientRect().width > 0; });
+  if (!steps.length) return;
+  const ring = Object.assign(document.createElement('div'), { className: 'tour-ring' });
+  const tip = Object.assign(document.createElement('div'), { className: 'tour-tip' });
+  document.body.append(ring, tip);
+  let i = 0;
+  const end = () => { ring.remove(); tip.remove(); CH.store.set('tour1', 'done'); window.removeEventListener('resize', show); };
+  function show() {
+    const [sel, title, text] = steps[i], el = document.querySelector(sel);
+    el.scrollIntoView({ block: 'center' });
+    const r = el.getBoundingClientRect(), pad = 6;
+    Object.assign(ring.style, { left: r.left - pad + 'px', top: r.top - pad + 'px', width: r.width + 2 * pad + 'px', height: Math.min(r.height, innerHeight * .6) + 2 * pad + 'px' });
+    tip.innerHTML = `<div class="muted" style="font-size:12px">${T('Step {i} of {n}', { i: i + 1, n: steps.length })}</div><div class="t">${title}</div><p>${text}</p>
+      <div class="row"><button class="primary small" data-n>${i + 1 < steps.length ? T('Next →') : T('Got it')}</button><button class="small" data-s>${T('Skip tour')}</button></div>`;
+    const below = r.top + Math.min(r.height, innerHeight * .6) + 16, w = tip.offsetWidth;
+    tip.style.left = Math.max(8, Math.min(innerWidth - w - 8, r.left)) + 'px';
+    tip.style.top = (below + tip.offsetHeight < innerHeight ? below : Math.max(8, r.top - tip.offsetHeight - 16)) + 'px';
+    tip.querySelector('[data-n]').onclick = () => { i++; i < steps.length ? show() : end(); };
+    tip.querySelector('[data-s]').onclick = end;
+  }
+  window.addEventListener('resize', show);
+  show();
+}
+
+// ---- getting started (admins) -------------------------------------------------
+async function renderSetup() {
+  const box = document.getElementById('setupCard');
+  if (!CH.me || CH.me.role !== 'admin') { box.innerHTML = ''; return; }
+  let steps; try { steps = await CH.api('/api/admin/checklist'); } catch { return; }
+  const done = steps.filter(s => s.done).length;
+  if (done === steps.length) { box.innerHTML = ''; return; }
+  const open = CH.store.get('setupOpen', '1') === '1';
+  box.innerHTML = `<div class="panel setup"><div class="row"><b>🚀 Getting started – ${done} of ${steps.length} done</b>
+      <button class="small" style="margin-left:auto" onclick="CH.store.set('setupOpen', ${open ? "'0'" : "'1'"}); renderSetup()">${open ? 'Hide steps' : 'Show steps'}</button></div>
+    <div class="bar"><i style="width:${Math.round(100 * done / steps.length)}%"></i></div>
+    ${open ? steps.map(s => `<div class="step ${s.done ? 'done' : ''}"><span class="ic">${s.done ? '✅' : '⬜'}</span>
+      <div style="flex:1"><div style="font-weight:600">${CH.esc(s.title)}</div>${s.done ? '' : `<div class="why">${CH.esc(s.why)}</div>`}</div>
+      ${s.done ? '' : `<a class="btn small" href="${CH.esc(s.link)}">Do this →</a>`}</div>`).join('') : ''}</div>`;
+}
+
+// ---- room checks (rounds) --------------------------------------------------------
+async function loadRounds() { try { S.rounds = (await CH.api('/api/rounds')).rooms; } catch { S.rounds = {}; } }
+function repoLine(r) {
+  const p = r.reposition;
+  if (!p || r.status === 'out_of_room' || r.status === 'offline') return '';
+  const left = Math.round((p.due_ts - Date.now() / 1000) / 60);
+  return left > 0 ? `<div class="rc" title="Pressure-sore prevention: turn every ${p.minutes / 60} h">🔄 ${T('Turn due in {m} min', { m: left })}</div>`
+    : `<div class="rc due">🔄 ${T('Turning due now')}</div>`;
+}
+function roundLine(r) {
+  const st = S.rounds[r.id];
+  if (!st) return '';
+  const l = st.last, recent = l && Date.now() / 1000 - l.ts < 24 * 3600;
+  if (st.overdue) return `<div class="rc due" title="No room check for more than ${st.interval_minutes} min">⏰ ${T('Room check due')}${recent ? ' · ' + CH.ago(l.ts) : ''}</div>`;
+  return recent ? `<div class="rc">${l.outcome === 'attention' ? '⚠' : '✓'} ${T('checked {ago}', { ago: CH.ago(l.ts) })} · ${CH.esc(l.by_name || '')}</div>` : '';
+}
+
+async function renderDuty() {
+  try {
+    const d = await CH.api('/api/duty');
+    const el = document.getElementById('dutyList');
+    el.innerHTML = d.on_duty.length
+      ? '🟢 ' + T('On duty:') + ' ' + d.on_duty.map(x => `<b style="color:var(--ink)">${CH.esc(x.name)}</b>${x.floor ? ' (' + T('Floor {f}', { f: CH.esc(x.floor) }) + ')' : ' (' + T('All floors') + ')'}`).join(', ')
+      : '⚪ ' + T('Nobody has started a shift – alerts go to everyone with alerts switched on.');
+  } catch { }
+}
+function renderAll() { renderRooms(); renderAlerts(); checkBanner(); refreshSummary(); }
+function renderRooms() {
+  const rooms = Object.values(S.rooms).filter(visible);
+  S.cardN = 0;
+  const floors = [...new Set(rooms.map(r => r.floor))].sort();
+  const box = document.getElementById('floors');
+  box.innerHTML = floors.length ? floors.map(f => `<div class="floor-title">Floor ${CH.esc(f)}</div><div class="rooms" id="fl-${CH.esc(f)}"></div>`).join('') : '<div class="empty panel">No rooms match this filter.</div>';
+  rooms.sort((a, b) => (S.attention ? rank(a) - rank(b) : 0) || a.id.localeCompare(b.id, undefined, { numeric: true })).forEach(r => {
+    const el = document.createElement('div'); el.id = 'room-' + r.id; el.style.setProperty('--i', Math.min(S.cardN = (S.cardN || 0) + 1, 40));
+    document.getElementById('fl-' + r.floor).appendChild(el); renderCard(r);
+  });
+}
+function renderCard(r) {
+  const el = document.getElementById('room-' + r.id);
+  if (!el) { if (visible(r)) renderRooms(); return; }
+  if (!visible(r)) { renderRooms(); return; }
+  const rd = r.reading || {};
+  const lvl = r.status === 'offline' && r.level === 'ok' ? 'offline' : r.level;
+  const [cls, label] = STATUS[r.status] || STATUS.unknown;
+  if (r.resident.vacant) {
+    el.className = 'card offline'; el.onclick = () => openRoom(r.id);
+    el.innerHTML = `<div class="top"><span class="rid">${CH.esc(r.id)}</span><span class="badge b-off">${T('Empty room')}</span></div>
+      <div class="name muted">${T('No resident')}</div><div class="muted" style="font-size:12px">${T('No alerts while empty.')}</div>`;
+    return;
+  }
+  const vitalsOk = rd.present && r.status !== 'offline';
+  const hr = vitalsOk ? CH.fmtNum(rd.heart_bpm) : '–', br = vitalsOk ? CH.fmtNum(rd.breathing_bpm) : '–';
+  const hrBad = r.alerts.some(a => a.kind.startsWith('hr_')), brBad = r.alerts.some(a => a.kind.startsWith('br_') || a.kind === 'apnea');
+  const top = r.alerts[0];
+  const prevV = el.dataset.v, nowV = hr + '|' + br;
+  el.dataset.v = nowV;
+  // flash a number only when it really moved (small wobble would make every card shimmer)
+  const moved = (i, min) => { if (!prevV) return false; const a = parseFloat(prevV.split('|')[i]), b = parseFloat(i ? br : hr);
+    return isNaN(a) !== isNaN(b) || Math.abs(a - b) >= min; };
+  el.className = 'card ' + lvl + (prevV ? ' shown' : '');     // 'shown': already on screen, no re-entrance on updates
+  el.onclick = () => openRoom(r.id);
+  const rk = String(rank(r));
+  if (el.dataset.rank && el.dataset.rank !== rk) reorderSoon();
+  el.dataset.rank = rk;
+  const openA = r.alerts.find(a => a.status === 'open');
+  el.innerHTML = `<div class="top"><span class="rid">${CH.esc(r.id)}</span><span class="badge ${cls}">${label}</span></div>
+    <div class="name" title="${CH.esc(r.resident.name)}">${CH.avatar(r, 26)} ${CH.esc(r.resident.name)} <span class="muted" style="font-weight:400">${r.resident.age ? CH.esc(r.resident.age) : ''}</span>${r.family_unread ? ` <span class="badge b-info" title="New message from the family">💬 ${r.family_unread}</span>` : ''}</div>
+    <div class="vit"><div><span class="v ${hrBad ? 'bad' : ''} ${moved(0, 3) ? 'tick' : ''}">${hr}</span><span class="u">♥ ${T('bpm')}</span></div>
+      <div><span class="v ${brBad ? 'bad' : ''} ${moved(1, 2) ? 'tick' : ''}">${br}</span><span class="u">${T('breaths/min')}</span></div></div>
+    <div class="motion" title="movement"><i style="width:${Math.min(100, rd.motion || 0)}%"></i></div>
+    ${top ? `<div class="al">${top.severity === 'critical' ? '🚨' : '⚠️'} ${CH.esc(CHI18N.kind(top.kind, top.label))}${r.alerts.length > 1 ? ` +${r.alerts.length - 1}` : ''}${top.status === 'acknowledged' ? ` <span class="muted" style="font-weight:500">· ✔ ${CH.esc(top.acked_by || '')}</span>` : ''}</div>` : ''}
+    ${repoLine(r)}${roundLine(r)}
+    ${openA ? `<button class="primary small ackbtn" onclick="event.stopPropagation();ack(${openA.id})" title="Tell the team you are on your way">✋ ${T("I'm going")}</button>` : ''}`;
+}
+
+// ---- alerts -----------------------------------------------------------------
+const RANK = { critical: 0, warning: 1, info: 2 };
+function renderAlerts() {
+  const list = S.alerts.filter(a => a.status !== 'resolved').sort((a, b) => (RANK[a.severity] - RANK[b.severity]) || (a.status === 'open' ? -1 : 1) || b.opened_ts - a.opened_ts);
+  document.getElementById('critCount').textContent = T('{n} critical', { n: list.filter(a => a.severity === 'critical').length });
+  document.getElementById('warnCount').textContent = T('{n} warning', { n: list.filter(a => a.severity === 'warning').length });
+  document.getElementById('alerts').innerHTML = list.length ? list.map(a => `
+    <div class="alert ${a.severity}">
+      <div class="row"><span class="badge ${a.severity === 'critical' ? 'b-crit' : a.severity === 'warning' ? 'b-warn' : 'b-info'}">${T(a.severity)}</span>
+        <span class="t">${T('Room {room}', { room: CH.esc(a.room_id) })} · ${CH.esc(a.resident)}</span></div>
+      <div>${CH.esc(CH.alertText(a))}</div>
+      <div class="meta">${CH.fmtTime(a.opened_ts)} (${CH.ago(a.opened_ts)}) · ${T('Floor {f}', { f: CH.esc(a.floor) })}
+        ${a.escalation_level > 0 ? ` · <b style="color:var(--crit)" title="Nobody answered in time, so more people were alerted">⏫ ${T('more staff alerted')}${a.escalation_level > 1 ? ' (' + a.escalation_level + ')' : ''}</b>` : ''}
+        ${a.status === 'acknowledged' ? ` · ✔ ${T('{name} is on the way', { name: CH.esc(a.acked_by) })}` : ''}
+        ${a.condition_cleared ? ` · <span style="color:var(--ok)">${T('reading back to normal')}</span>` : ''}</div>
+      <div class="row">
+        ${a.status === 'open' ? `<button class="primary small" onclick="ack(${a.id})" title="Tell the team you are on your way">✋ ${T("I'm going")}</button>` : ''}
+        <button class="small" onclick="resolve(${a.id})" title="The situation is handled – record what happened">✔ ${T('Close alert…')}</button>
+        <button class="ghost small" onclick="openRoom(${CH.js(a.room_id)})">${T('View room')}</button>
+      </div></div>`).join('') : `<div class="empty">✅ ${T('No active alerts')}</div>`;
+  Object.values(S.rooms).forEach(r => { r.alerts = list.filter(a => a.room_id === r.id); const lv = r.alerts.length ? r.alerts.reduce((m, a) => RANK[a.severity] < RANK[m] ? a.severity : m, 'info') : 'ok'; r.level = lv; renderCard(r); });
+}
+async function ack(id) { try { await CH.alertAction(id, 'ack'); CH.toast('✋ ' + T('The team can see you are on your way'), false, 3000); } catch (e) { CH.toast('Failed: ' + e.message, true); } }
+async function resolve(id) {
+  const a = S.alerts.find(x => x.id === id) || { id, room_id: '?' };
+  const note = await CH.closeDialog(a);
+  if (note === null) return;
+  try { await CH.alertAction(id, 'resolve', { note }); } catch (e) { return CH.toast('Failed: ' + e.message, true); }
+  // falls, breathing problems and calls usually need a written incident report: offer it while it's fresh
+  if ((['fall', 'suspected_fall', 'fall_no_movement', 'apnea', 'br_low', 'call_button'].includes(a.kind) || /Fell/.test(note)) && confirm(T('Write the incident report now?')))
+    newIncident({ alert_id: id });
+}
+async function newIncident(body) {
+  try { const r = await CH.api('/api/incidents', { method: 'POST', body }); location.href = '/incident?id=' + r.id; }
+  catch (e) {
+    if (e.status !== 428) return CH.toast(e.message, true);
+    const who = await CH.identify('Shared screen – confirm who is writing the report.'); if (!who) return;
+    const r = await CH.api('/api/incidents', { method: 'POST', body: Object.assign({}, body, who) }); location.href = '/incident?id=' + r.id;
+  }
+}
+
+// ---- critical banner + sound ------------------------------------------------
+let audioCtx = null, beepTimer = null;
+function beep(n = 1) {
+  if (!S.sound || Date.now() < S.muteUntil) return;
+  try {
+    audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+    for (let i = 0; i < n; i++) {
+      const o = audioCtx.createOscillator(), g = audioCtx.createGain(), t = audioCtx.currentTime + i * 0.35;
+      o.frequency.value = 880; o.connect(g); g.connect(audioCtx.destination);
+      g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.3, t + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.25);
+      o.start(t); o.stop(t + 0.3);
+    }
+  } catch (e) { }
+}
+// read emergencies aloud (nurse-station screens): the room and what happened, not just a beep
+function say(text) {
+  if (!S.voice || !('speechSynthesis' in window) || Date.now() < S.muteUntil) return;
+  try { const u = new SpeechSynthesisUtterance(text); u.lang = CHI18N.speechLang(); u.rate = 0.95; speechSynthesis.cancel(); speechSynthesis.speak(u); } catch { }
+}
+function sayAlert(a) { say(`${T('Emergency')}. ${T('Room {room}', { room: String(a.room_id).split('').join(' ') })}. ${a.resident || ''}. ${CH.alertText(a)}.`); }
+let sayTimer = null;
+function checkBanner() {
+  const open = S.alerts.filter(a => a.severity === 'critical' && a.status === 'open');
+  const b = document.getElementById('banner');
+  if (open.length) {
+    const a = open[0];
+    document.getElementById('bannerText').textContent = `${T('EMERGENCY')} – ${T('Room {room}', { room: a.room_id })} (${a.resident}): ${CH.alertText(a)}` + (open.length > 1 ? `  · ${T('{n} more', { n: open.length - 1 })}` : '');
+    document.getElementById('bannerAck').onclick = () => ack(a.id);
+    b.classList.add('on');
+    if (!beepTimer) beepTimer = setInterval(() => beep(2), 5000);
+    if (!sayTimer) sayTimer = setInterval(() => { const o = S.alerts.find(x => x.severity === 'critical' && x.status === 'open'); if (o) sayAlert(o); }, 60000);
+  } else {
+    b.classList.remove('on'); clearInterval(beepTimer); beepTimer = null; clearInterval(sayTimer); sayTimer = null;
+  }
+}
+document.getElementById('bannerMute').onclick = () => { S.muteUntil = Date.now() + 120000; CH.toast(T('Alarm sound silenced for 2 minutes')); };
+
+// ---- room drawer ------------------------------------------------------------
+async function openRoom(id, hours) {
+  const d = document.getElementById('drawer');
+  hours = hours || S.range || 6; S.range = hours; S.openRoom = id;
+  const [room, hist, sleep, alerts, notes, fam, incs] = await Promise.all([CH.api('/api/rooms/' + id), CH.api(`/api/rooms/${id}/history?hours=${hours}`),
+    CH.api(`/api/rooms/${id}/sleep`), CH.api(`/api/rooms/${id}/alerts?hours=168`), CH.api(`/api/rooms/${id}/notes?hours=72`),
+    CH.api(`/api/rooms/${id}/family`).catch(() => null),
+    CH.api(`/api/incidents?room=${encodeURIComponent(id)}&days=365`).catch(() => [])]);
+  if (S.rooms[id]) { S.rooms[id].family_unread = 0; renderCard(S.rooms[id]); }
+  const t = room.thresholds, res = room.resident;
+  const hl = hours >= 48 ? Math.round(hours / 24) + ' days' : hours + ' h';
+  const me = CH.me;
+  const scen = S.demo && room.source === 'simulate' && (!me || me.role !== 'nurse') ? await CH.api('/api/scenarios') : null;
+  d.innerHTML = `<div class="hd"><div><div style="font-size:18px;font-weight:750;display:flex;align-items:center;gap:10px">${CH.avatar(room, 52)}<span>Room ${CH.esc(room.id)} · ${CH.esc(res.name)}</span></div>
+      <div class="muted">${res.age ? CH.esc(res.age) + ' yrs · ' : ''}Floor ${CH.esc(room.floor)} · ${(res.conditions || []).map(CH.esc).join(', ') || 'no conditions listed'}</div></div>
+      <button style="margin-left:auto" onclick="closeRoom()">Close ✕</button></div>
+    <section class="drawer-act">
+      ${room.alerts.map(a => `<div class="ra ${a.severity}"><span class="badge ${a.severity === 'critical' ? 'b-crit' : 'b-warn'}">${a.severity}</span>
+        <b>${CH.esc(CH.alertText(a))}</b><span class="muted">${CH.fmtTime(a.opened_ts)} · ${CH.ago(a.opened_ts)}${a.status === 'acknowledged' ? ' · ✔ ' + CH.esc(a.acked_by || '') + ' responding' : ''}</span>
+        <span style="margin-left:auto" class="row">${a.status === 'open' ? `<button class="primary small" onclick="ack(${a.id}).then(()=>openRoom(${CH.js(room.id)}))">✋ ${T("I'm going")}</button>` : ''}
+        <button class="small" onclick="resolve(${a.id}).then(()=>openRoom(${CH.js(room.id)}))">✔ ${T('Close alert…')}</button></span></div>`).join('')}
+      <div class="row"><span class="badge ${(STATUS[room.status] || STATUS.unknown)[0]}">${(STATUS[room.status] || STATUS.unknown)[1]}</span>
+        <a class="btn small" href="/live?room=${encodeURIComponent(room.id)}">🧍 Live 3D</a>
+        <a class="btn small" href="/resident?room=${encodeURIComponent(room.id)}&days=7" target="_blank" title="Weekly report for family / doctor">📄 Weekly report</a>
+        <span class="range row" style="margin-left:auto;gap:4px">Charts: ${[[6, '6 h'], [24, '24 h'], [72, '3 days']].map(([h, l]) => `<button class="small ${hours === h ? 'on' : ''}" onclick="openRoom(${CH.js(room.id)}, ${h})">${l}</button>`).join('')}</span></div>
+    </section>
+    ${res.notes ? `<section><h3>Care notes</h3>${CH.esc(res.notes)}</section>` : ''}
+    ${res.family_contact ? `<section><h3>Family contact</h3>${CH.esc(res.family_contact)}</section>` : ''}
+    <section><h3>Incident reports</h3>
+      ${incs.length ? incs.slice(0, 8).map(x => `<div class="row" style="padding:3px 0"><a href="/incident?id=${x.id}">#${x.id} ${CH.esc(x.kind.replace('_', ' '))}</a>
+        <span class="muted">${CH.fmtDT(x.when_ts)}</span><span class="badge ${x.status === 'reviewed' ? 'b-ok' : x.status === 'submitted' ? 'b-info' : 'b-warn'}">${x.status}</span></div>`).join('')
+        : '<div class="muted">None for this resident.</div>'}
+      <button class="small" style="margin-top:6px" onclick="newIncident({ room: ${CH.js(room.id)} })">+ New incident report</button></section>
+    ${fam ? familyHtml(room, fam) : ''}
+    <section><h3>Shift notes – last 3 days</h3>
+      ${notes.map(n => `<div style="border-left:3px solid var(--accent);padding:3px 8px;margin:4px 0;background:var(--panel-2)">${CH.esc(n.text)}<div class="muted" style="font-size:11px">${CH.esc(n.author)} · ${CH.fmtDT(n.ts)}</div></div>`).join('') || '<div class="muted">No notes.</div>'}
+      <div class="row" style="margin-top:6px"><input id="noteText" placeholder="Note for the next shift…" style="flex:1"><button class="small" onclick="addNote(${CH.js(room.id)})">Add note</button></div></section>
+    <section><h3>Heart rate – last ${hl}</h3><canvas id="cHr"></canvas></section>
+    <section><h3>Breathing – last ${hl}</h3><canvas id="cBr"></canvas></section>
+    <section><h3>Movement & presence – last ${hl}</h3><canvas id="cMo"></canvas></section>
+    <section><h3>Sleep – recent nights</h3>${sleepTable(sleep)}</section>
+    <section><h3>Alerts – last 7 days</h3>${alerts.length ? `<table><tr><th>When</th><th>Alert</th><th>Status</th><th>Response</th><th>Note</th></tr>${alerts.slice(0, 30).map(a => `<tr><td>${CH.fmtDT(a.opened_ts)}</td><td><span class="badge ${a.severity === 'critical' ? 'b-crit' : 'b-warn'}">${a.severity}</span> ${CH.esc(a.message)}</td><td>${a.status}${a.resolved_by ? ' by ' + CH.esc(a.resolved_by) : ''}</td><td>${a.acked_ts ? CH.dur(a.acked_ts - a.opened_ts) : '–'}</td><td>${CH.esc(a.note || '')}</td></tr>`).join('')}</table>` : '<div class="muted">No alerts.</div>'}</section>
+    <section><h3>Alert thresholds for this resident</h3><div class="muted">Heart rate warn &lt;${t.hr_low_warn} / &gt;${t.hr_high_warn}, critical &lt;${t.hr_low_crit} / &gt;${t.hr_high_crit} bpm ·
+      Breathing warn &lt;${t.br_low_warn} / &gt;${t.br_high_warn}, critical &gt;${t.br_high_crit}, apnea &lt;${t.apnea_bpm} for ${t.apnea_sustain_secs}s ·
+      Night out-of-room ${t.out_of_room_night_minutes} min · Day inactivity ${t.inactivity_day_minutes} min. Change in <a href="/admin">Admin</a>.</div></section>
+    ${scen ? `<section class="scen"><h3>Demo: simulate an event</h3>${Object.entries(scen).map(([k, v]) => `<button class="small" title="${CH.esc(v)}" onclick="simulate(${CH.js(room.id)},'${k}')">${k.replace('_', ' ')}</button>`).join('')}</section>` : ''}`;
+  d.classList.add('on'); document.getElementById('scrim').classList.add('on');
+  const pts = k => hist.map(h => [h.ts, h[k]]);
+  const x = { xmin: Date.now() / 1000 - hours * 3600, xmax: Date.now() / 1000, gap: hours > 6 ? 600 : 120,
+    xfmt: hours > 24 ? (v => new Date(v * 1000).toLocaleString([], { weekday: 'short', hour: '2-digit' })) : undefined };
+  CH.lineChart(document.getElementById('cHr'), [{ name: 'Heart rate', color: '#c01c28', points: pts('heart_bpm') }], { ...x,
+    bands: [{ from: t.hr_low_warn, to: t.hr_high_warn, color: 'rgba(18,128,92,.07)' }] });
+  CH.lineChart(document.getElementById('cBr'), [{ name: 'Breathing', color: '#1d5fc0', points: pts('breathing_bpm') }], { ...x,
+    bands: [{ from: t.br_low_warn, to: t.br_high_warn, color: 'rgba(18,128,92,.07)' }] });
+  CH.lineChart(document.getElementById('cMo'), [{ name: 'Movement %', color: '#0f6f8f', points: pts('motion') },
+    { name: 'In room', color: '#98a2b3', points: hist.map(h => [h.ts, h.present ? 100 : 0]) },
+    { name: 'Asleep', color: '#5b4bc4', points: hist.map(h => [h.ts, h.sleeping ? 50 : null]) }], { ...x, ymin: 0, ymax: 100, height: 120 });
+}
+function sleepTable(rows) {
+  if (!rows.length) return '<div class="muted">No sleep reports yet – generated every morning after the night window.</div>';
+  return `<table><tr><th>Night</th><th>Score</th><th>Asleep</th><th>Efficiency</th><th>Awakenings</th><th>Out of room</th><th>Breathing pauses/h</th><th>Avg HR/BR asleep</th></tr>
+  ${rows.slice(0, 10).map(s => { const d = s.data; return `<tr><td>${CH.esc(s.night)}</td>
+    <td><span class="badge ${d.poor ? 'b-warn' : 'b-ok'}">${d.score ?? '–'}</span></td><td>${CH.fmtNum(d.asleep_hours, 1)} h</td><td>${d.efficiency != null ? Math.round(d.efficiency * 100) + '%' : '–'}</td>
+    <td>${d.wake_episodes ?? '–'}</td><td>${d.out_of_room_episodes ?? '–'}</td><td>${d.apnea_per_hour ?? '–'}</td><td>${CH.fmtNum(d.sleep_hr_avg)} / ${CH.fmtNum(d.sleep_br_avg)}</td></tr>`; }).join('')}</table>`;
+}
+async function addNote(room) {
+  const text = document.getElementById('noteText').value.trim();
+  if (!text) return;
+  try { await CH.api(`/api/rooms/${encodeURIComponent(room)}/notes`, { method: 'POST', body: { text } }); }
+  catch (e) {
+    if (e.status !== 428) return CH.toast(e.message, true);
+    const who = await CH.identify('Shared screen – confirm who is writing this note.');
+    if (!who) return;
+    await CH.api(`/api/rooms/${encodeURIComponent(room)}/notes`, { method: 'POST', body: Object.assign({ text }, who) });
+  }
+  CH.toast('Note saved'); openRoom(room);
+}
+async function simulate(room, scenario) {
+  await CH.api('/api/simulate', { method: 'POST', body: { room, scenario } });
+  CH.toast(`Simulating "${scenario}" in room ${room}`);
+}
+// ---- family portal (staff side) ------------------------------------------------
+function familyHtml(room, f) {
+  const rid = room.id;
+  return `<section id="famSec"><h3>Family – updates & messages</h3>
+    ${f.members.length ? `<div style="margin-bottom:8px">${f.members.map(m => `<div class="row" style="padding:3px 0">
+      <b>${CH.esc(m.name)}</b><span class="muted">${CH.esc(m.relationship || '')}</span>
+      <span class="badge ${m.state === 'active' ? 'b-ok' : 'b-off'}">${CH.esc(m.state)}</span>
+      <span class="muted" style="font-size:12px">${m.last_seen_ts ? 'last visit ' + CH.ago(m.last_seen_ts) : 'invited by ' + CH.esc(m.created_by || '')}</span>
+      ${f.can_manage ? `<button class="small" style="margin-left:auto" onclick="famRevoke(${CH.js(rid)}, ${m.id}, ${CH.js(m.name)})">Remove access</button>` : ''}</div>`).join('')}</div>`
+      : '<div class="muted" style="margin-bottom:8px">No family member has access yet.</div>'}
+    ${f.can_manage ? `<details><summary style="cursor:pointer;color:var(--accent)">+ Invite a family member</summary>
+      <div class="row" style="margin:8px 0;align-items:flex-end">
+        <div><label>Name</label><input id="famName" placeholder="e.g. Ravi Devi"></div>
+        <div><label>Relationship</label><input id="famRel" placeholder="son, daughter…" style="width:120px"></div></div>
+      <label style="display:flex;gap:6px;align-items:flex-start;font-weight:500;color:var(--ink)"><input type="checkbox" id="famConsent" style="margin-top:3px">
+        The resident (or their legal representative) agrees that this person may see the daily summary and message the care team.</label>
+      <button class="primary small" style="margin-top:6px" onclick="famInvite(${CH.js(rid)})">Create invitation link</button>
+      <div id="famLink"></div></details>` : ''}
+    <div style="margin-top:10px;max-height:260px;overflow:auto" id="famMsgs">${f.messages.map(m => `<div style="margin:5px 0;padding:6px 9px;border-radius:8px;background:${m.sender === 'family' ? 'var(--ok-bg)' : 'var(--info-bg)'}">
+      ${CH.esc(m.text)}<div class="muted" style="font-size:11px">${m.sender === 'family' ? '👪 ' : ''}${CH.esc(m.author)} · ${CH.fmtDT(m.ts)}</div></div>`).join('') || '<div class="muted">No messages yet.</div>'}</div>
+    <div class="row" style="margin-top:6px"><input id="famText" placeholder="Update for the family (they will see your name)…" style="flex:1"><button class="small" onclick="famSend(${CH.js(rid)})">Send to family</button></div>
+  </section>`;
+}
+async function famInvite(rid) {
+  const name = document.getElementById('famName').value.trim(), rel = document.getElementById('famRel').value.trim();
+  if (!name) return CH.toast('Enter the family member\'s name', true);
+  if (!document.getElementById('famConsent').checked) return CH.toast('Please confirm consent first', true);
+  try {
+    const r = await CH.api(`/api/rooms/${encodeURIComponent(rid)}/family/invite`, { method: 'POST', body: { name, relationship: rel, consent: true } });
+    const link = `${location.origin}/family?invite=${encodeURIComponent(r.code)}`;
+    document.getElementById('famLink').innerHTML = `<div style="margin-top:8px;padding:8px;border:1px dashed var(--accent);border-radius:8px">
+      <b>Send this link to ${CH.esc(name)}</b> (works once, for ${r.expires_days} days – it signs in the phone that opens it):
+      <input readonly value="${CH.esc(link)}" style="width:100%;margin:6px 0" onclick="this.select()">
+      <button class="small" onclick="navigator.clipboard.writeText(${CH.js(link)}).then(()=>CH.toast('Link copied'))">Copy link</button>
+      <span class="muted" style="font-size:12px">Send it privately (SMS/WhatsApp to their own number). Anyone who opens it first gets access.</span></div>`;
+  } catch (e) { CH.toast(e.message, true); }
+}
+async function famRevoke(rid, mid, name) {
+  if (!confirm(`Remove ${name}'s access? Their phone is signed out immediately.`)) return;
+  try { await CH.api(`/api/rooms/${encodeURIComponent(rid)}/family/${mid}`, { method: 'DELETE' }); CH.toast('Access removed'); openRoom(rid); }
+  catch (e) { CH.toast(e.message, true); }
+}
+async function famSend(rid) {
+  const t = document.getElementById('famText').value.trim(); if (!t) return;
+  try { await CH.api(`/api/rooms/${encodeURIComponent(rid)}/family/messages`, { method: 'POST', body: { text: t } }); }
+  catch (e) {
+    if (e.status !== 428) return CH.toast(e.message, true);
+    const who = await CH.identify('Shared screen – confirm who is writing to the family.'); if (!who) return;
+    await CH.api(`/api/rooms/${encodeURIComponent(rid)}/family/messages`, { method: 'POST', body: Object.assign({ text: t }, who) });
+  }
+  CH.toast('Sent to the family'); openRoom(rid);
+}
+function closeRoom() { document.getElementById('drawer').classList.remove('on'); document.getElementById('scrim').classList.remove('on'); S.openRoom = null; }
+document.addEventListener('keydown', e => { if (e.key === 'Escape') closeRoom(); });
+window.addEventListener('carehub-theme', () => { if (S.openRoom) openRoom(S.openRoom); });   // redraw charts in the new colours
+init().catch(e => { document.body.insertAdjacentHTML('beforeend', `<div class="empty">Could not load: ${CH.esc(e.message)}</div>`); });
+</script>
+</body>
+</html>

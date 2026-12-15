@@ -1,0 +1,457 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CareHub – Live rooms</title>
+<script src="/theme.js"></script>
+<script src="/i18n.js"></script>
+<link rel="stylesheet" href="/app.css">
+<link rel="icon" href="/favicon.svg">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/icon-192.png">
+<meta name="theme-color" content="#07131f">
+<style>
+  body{background:#07131f;color:#d7e6f5}
+  .bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:10px 20px}
+  .bar button{background:#10243a;border-color:#1f3b5a;color:#cfe3f7}
+  .bar button.on{background:#1d6f95;border-color:#1d6f95;color:#fff}
+  .bar select{background:#10243a;border-color:#1f3b5a;color:#cfe3f7}
+  .legend{margin-left:auto;display:flex;gap:12px;font-size:12px;color:#8fb0cf;align-items:center;flex-wrap:wrap}
+  .legend i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:4px;vertical-align:-1px}
+  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:12px;padding:0 20px 20px}
+  .tile{background:#0b1c2e;border:1px solid #17324d;border-radius:12px;overflow:hidden;cursor:pointer;position:relative;transition:border-color .2s}
+  .tile:hover{border-color:#2f6a98}
+  .tile.warning{border-color:#a8701d}
+  .tile.critical{border-color:#ff4d5e;box-shadow:0 0 0 1px #ff4d5e,0 0 22px rgba(255,77,94,.35);animation:pl 1.2s infinite}
+  @keyframes pl{50%{box-shadow:0 0 0 1px #ff4d5e,0 0 4px rgba(255,77,94,.1)}}
+  .tile canvas{width:100%;height:210px;display:block}
+  .tile .hd{position:absolute;left:10px;top:8px;right:10px;display:flex;justify-content:space-between;pointer-events:none}
+  .tile .rid{font-weight:800;font-size:16px;color:#fff;text-shadow:0 1px 3px #000}
+  .tile .nm{font-size:12px;color:#9fc0de}
+  .tile .ft{display:flex;gap:14px;padding:8px 12px;border-top:1px solid #17324d;font-variant-numeric:tabular-nums;align-items:baseline}
+  .tile .ft b{font-size:18px;color:#fff} .tile .ft span{font-size:11px;color:#7d9cba}
+  .tile .ft .al{margin-left:auto;color:#ff8a96;font-weight:700;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:55%}
+  .tile .ft .al.w{color:#ffc46b}
+  .st{font-size:11px;font-weight:700;padding:2px 8px;border-radius:999px;background:rgba(10,30,48,.85);color:#9fe9ff;text-transform:uppercase;letter-spacing:.4px}
+  .st.off{color:#9aa6b2} .st.away{color:#a9c4ff} .st.sleep{color:#c4b8ff}
+  /* focus */
+  .focus{display:none;grid-template-columns:1fr 360px;gap:14px;padding:0 20px 20px}
+  .focus.on{display:grid}
+  .stage{position:relative;background:radial-gradient(ellipse at 50% 30%,#0f2a44,#07131f 70%);border:1px solid #17324d;border-radius:14px;overflow:hidden;min-height:520px}
+  .stage canvas{width:100%;height:calc(100vh - 190px);min-height:520px;display:block;cursor:grab}
+  .stage .ov{position:absolute;left:14px;top:12px;pointer-events:none}
+  .stage .ov h2{margin:0;color:#fff;font-size:22px} .stage .ov div{color:#8fb0cf}
+  .stage .tools{position:absolute;right:12px;top:12px;display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+  .stage .tools button{background:rgba(16,36,58,.9);border-color:#1f3b5a;color:#cfe3f7}
+  .stage .tools button.on{background:#1d6f95}
+  .stage .note{position:absolute;left:14px;bottom:10px;color:#6f8fae;font-size:12px;max-width:70%}
+  .side{display:flex;flex-direction:column;gap:12px}
+  .card{background:#0b1c2e;border:1px solid #17324d;border-radius:12px;padding:12px 14px}
+  .card h3{margin:0 0 8px;font-size:12px;color:#7d9cba;text-transform:uppercase;letter-spacing:.5px}
+  .big{display:flex;gap:18px}
+  .big div b{font-size:34px;color:#fff;font-variant-numeric:tabular-nums;line-height:1} .big div span{display:block;font-size:11px;color:#7d9cba;margin-top:3px}
+  .card canvas{width:100%;height:54px;display:block;margin-top:6px}
+  .kv{display:grid;grid-template-columns:110px 1fr;gap:4px 8px;font-size:13px} .kv span:nth-child(odd){color:#7d9cba}
+  .alertrow{border-left:3px solid #ff4d5e;padding:6px 8px;margin:6px 0;background:rgba(255,77,94,.08);border-radius:4px;font-size:13px}
+  .alertrow.warning{border-color:#ffb547;background:rgba(255,181,71,.08)}
+  .alertrow button{margin-top:4px}
+  .zbar{display:flex;height:16px;border-radius:5px;overflow:hidden;margin:4px 0 8px;background:#10243a}
+  .zbar i{display:block;height:100%}
+  .zleg{display:grid;grid-template-columns:1fr 1fr;gap:3px 12px;font-size:12px} .zleg span i{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:5px}
+  .ed{display:none;background:#0b1c2e;border:1px solid #2f6a98;border-radius:12px;padding:12px;gap:8px;flex-wrap:wrap;align-items:end}
+  .ed.on{display:flex}
+  .ed label{color:#8fb0cf} .ed input,.ed select{background:#10243a;border-color:#1f3b5a;color:#e2eefa;width:90px}
+  .ed select{width:auto}
+  .muted2{color:#6f8fae;font-size:12px}
+  @media (max-width:1000px){.focus{grid-template-columns:1fr}.stage canvas{height:60vh;min-height:360px}}
+  .editing .stage .ov{display:none}
+  @media (max-width:700px){.grid{grid-template-columns:1fr;padding:0 10px 10px}.bar{padding:8px 10px}.legend{display:none}
+    .focus{padding:0 10px 10px}.stage .tools{position:static;padding:8px;justify-content:flex-start}.stage .ov{position:static;padding:10px 12px 0}
+    .stage canvas{height:52vh;min-height:300px}.stage .note{position:static;padding:4px 12px 10px;max-width:none}}
+</style>
+</head>
+<body>
+<div class="bar">
+  <button id="bGrid" class="on">▦ All rooms</button>
+  <select id="floor"></select>
+  <button id="b3d" class="on">3D</button><button id="bTop">Top view</button>
+  <span id="focusBar" style="display:none" class="row"><button id="bBack">← Back to all rooms</button><select id="roomSel"></select></span>
+  <div class="legend"><span><i style="background:#5ee6ff"></i>normal</span><span><i style="background:#ffb547"></i>warning</span><span><i style="background:#ff4d5e"></i>emergency</span>
+    <span>“est.” = position inferred from vitals & movement</span><span id="demoTag"></span></div>
+</div>
+<div class="grid" id="grid"></div>
+<div class="focus" id="focus">
+  <div>
+    <div class="stage" id="stage">
+      <canvas id="fc"></canvas>
+      <div class="ov"><h2 id="fTitle"></h2><div id="fSub"></div></div>
+      <div class="tools"><button id="tLabels">Labels</button><button id="tRays" class="on">WiFi paths</button><button id="tField" class="on">Sensing field</button><button id="tHeat">24 h heatmap</button><button id="tSpin">Auto-rotate</button><button id="tReset">Reset view</button><button id="tEdit" style="display:none">✎ Edit layout</button></div>
+      <div class="note" id="fNote">Drag to rotate · scroll to zoom</div>
+    </div>
+    <div class="ed" id="editor" style="margin-top:10px">
+      <div><label>Room width (m)</label><input id="eW" type="number" step="0.1"></div>
+      <div><label>Room depth (m)</label><input id="eD" type="number" step="0.1"></div>
+      <div><label>Add object</label><select id="eAdd"></select></div>
+      <div><label>Selected</label><select id="eSel"></select></div>
+      <div><label>Width</label><input id="eOW" type="number" step="0.05"></div>
+      <div><label>Depth</label><input id="eOD" type="number" step="0.05"></div>
+      <button id="eRot">⟳ Rotate</button><button id="eDel">Delete</button>
+      <span style="flex:1"></span>
+      <button id="eDefault">Default room</button><button id="eAll">Save to ALL rooms</button><button class="primary" id="eSave">Save this room</button><button id="eCancel">Cancel</button>
+      <div class="muted2" style="width:100%">Drag objects to move them. Put the <b>WiFi sensor</b> and <b>router/AP</b> where they really are – the signal paths are drawn between them.</div>
+    </div>
+  </div>
+  <div class="side">
+    <div class="card"><h3>Now</h3><div class="kv" id="fNow"></div></div>
+    <div class="card"><h3>Vitals</h3>
+      <div class="big"><div><b id="fHr">–</b><span>♥ heart rate (bpm)</span></div><div><b id="fBr">–</b><span>breaths / min</span></div><div><b id="fMo">–</b><span>movement %</span></div></div>
+      <div class="muted2" id="vitalSignal" role="status"></div>
+      <canvas id="cBreath"></canvas><div class="muted2">Breathing illustration based on the estimated rate</div>
+      <canvas id="cHeart"></canvas><div class="muted2">Pulse illustration based on the estimated rate</div>
+      <canvas id="cMove"></canvas><div class="muted2">Movement / WiFi signal disturbance, last 3 min</div>
+    </div>
+    <div class="card"><h3>Last 24 h – where time was spent</h3><div id="fAct"><div class="muted2">Loading…</div></div></div>
+    <div class="card"><h3>Alerts</h3><div id="fAlerts"></div></div>
+    <div class="card" id="kpCard" style="display:none"><h3>RuView pose keypoints (raw)</h3><canvas id="cKp" style="height:180px"></canvas>
+      <div class="muted2">From RuView /api/v1/pose/current. RuView labels its live single-node pose model as first-cut – treat as indicative.</div></div>
+  </div>
+</div>
+
+<script src="/common.js"></script>
+<script src="/scene3d.js"></script>
+<script>
+const L = { rooms: {}, OT: {}, mode: 'grid', focus: null, floor: CH.store.get('floor', 'all'), el3d: 0.62, top: false, views: {}, anim: new Scene3D.Animator(),
+  motionHist: {}, me: null, edit: null, sel: null, t0: performance.now() };
+
+async function init() {
+  const s = await CH.api('/api/summary');
+  CH.header('live', s.facility, s.me); L.me = s.me;
+  const d = await CH.api('/api/live');
+  L.OT = d.object_types;
+  if (d.demo) document.getElementById('demoTag').innerHTML = '<span class="badge b-demo">DEMO – simulated data</span>';
+  d.rooms.forEach(r => { L.rooms[r.id] = r; pushMotion(r); });
+  const fl = document.getElementById('floor');
+  fl.innerHTML = '<option value="all">All floors</option>' + s.floors.map(f => `<option value="${CH.esc(f)}">Floor ${CH.esc(f)}</option>`).join('');
+  fl.value = s.floors.includes(L.floor) ? L.floor : 'all';
+  fl.onchange = () => { L.floor = fl.value; CH.store.set('floor', L.floor); buildGrid(); };
+  document.getElementById('roomSel').onchange = e => openFocus(e.target.value);
+  document.getElementById('eAdd').innerHTML = '<option value="">+ choose…</option>' + Object.entries(L.OT).map(([k, v]) => `<option value="${k}">${CH.esc(v.label)}</option>`).join('');
+  if (!L.me || L.me.role === 'admin') document.getElementById('tEdit').style.display = '';
+  const qp = new URLSearchParams(location.search).get('room');
+  buildGrid();
+  if (qp && L.rooms[qp]) openFocus(qp);
+  connect();
+  requestAnimationFrame(frame);
+}
+
+function pushMotion(r) {
+  const h = L.motionHist[r.id] = L.motionHist[r.id] || [];
+  h.push([Date.now(), (r.reading || {}).motion ?? null]); while (h.length && Date.now() - h[0][0] > 180000) h.shift();
+}
+
+function connect() {
+  const es = new EventSource('/api/events');            // session cookie authenticates (no token in the URL)
+  es.addEventListener('room', e => {
+    const r = JSON.parse(e.data);
+    const old = L.rooms[r.id];
+    L.rooms[r.id] = { ...old, ...r };
+    pushMotion(L.rooms[r.id]);
+    updateTileText(r.id);
+    if (L.focus === r.id) updateSide();
+  });
+  es.addEventListener('alert', async () => { const d = await CH.api('/api/live'); d.rooms.forEach(r => { if (!L.edit || r.id !== L.focus) L.rooms[r.id] = { ...L.rooms[r.id], ...r }; updateTileText(r.id); }); if (L.focus) updateSide(); });
+  es.addEventListener('config', async () => { const d = await CH.api('/api/live'); d.rooms.forEach(r => L.rooms[r.id] = r); if (!L.edit) buildGrid(); });
+}
+
+// ---------------------------------------------------------------- grid
+function visibleRooms() { return Object.values(L.rooms).filter(r => L.floor === 'all' || r.floor === L.floor).sort((a, b) => a.id.localeCompare(b.id, undefined, { numeric: true })); }
+function buildGrid() {
+  const g = document.getElementById('grid');
+  g.innerHTML = visibleRooms().map(r => `<div class="tile" id="t-${CH.esc(r.id)}" onclick="openFocus(${CH.js(r.id)})">
+     <canvas id="c-${CH.esc(r.id)}"></canvas>
+     <div class="hd"><div><div class="rid">${CH.esc(r.id)}</div><div class="nm">${CH.esc(r.resident.name)}</div></div><span class="st" id="s-${CH.esc(r.id)}"></span></div>
+     <div class="ft" id="f-${CH.esc(r.id)}"></div></div>`).join('');
+  L.views = {};
+  visibleRooms().forEach(r => { L.views[r.id] = new Scene3D.View(document.getElementById('c-' + r.id), { glow: false, padding: 14, yaw: -0.62, el: L.top ? Math.PI / 2 : L.el3d }); updateTileText(r.id); });
+  document.getElementById('roomSel').innerHTML = visibleRooms().map(r => `<option value="${CH.esc(r.id)}">${CH.esc(r.id)} · ${CH.esc(r.resident.name)}</option>`).join('');
+}
+const STATUS = { asleep: ['sleep', 'asleep'], awake: ['', 'awake'], out_of_room: ['away', 'out of room'], offline: ['off', 'sensor offline'], unknown: ['off', '…'] };
+function updateTileText(id) {
+  const r = L.rooms[id], t = document.getElementById('t-' + id);
+  if (!t) return;
+  t.className = 'tile ' + (r.level || 'ok');
+  const per = (r.scene.persons || [])[0];
+  const [cls, label] = STATUS[r.status] || STATUS.unknown;
+  const s = document.getElementById('s-' + id);
+  s.className = 'st ' + cls; s.textContent = per ? per.posture : (r.scene.presence === null && r.status !== 'offline' ? 'presence ?' : label);
+  const rd = r.reading || {}, show = rd.present && r.status !== 'offline', a = (r.alerts || [])[0];
+  document.getElementById('f-' + id).innerHTML = `<div><b>${show ? CH.fmtNum(rd.heart_bpm) : '–'}</b> <span>bpm</span></div><div><b>${show ? CH.fmtNum(rd.breathing_bpm) : '–'}</b> <span>br/min</span></div>
+    ${a ? `<div class="al ${a.severity === 'critical' ? '' : 'w'}">${a.severity === 'critical' ? '🚨' : '⚠️'} ${CH.esc(a.label)}</div>` : ''}`;
+}
+
+// ---------------------------------------------------------------- focus
+let fv = null;
+function openFocus(id) {
+  L.focus = id; L.mode = 'focus';
+  document.getElementById('grid').style.display = 'none';
+  document.getElementById('focus').classList.add('on');
+  document.getElementById('focusBar').style.display = '';
+  document.getElementById('bGrid').classList.remove('on');
+  document.getElementById('roomSel').value = id;
+  if (!fv) {
+    fv = new Scene3D.View(document.getElementById('fc'), { glow: true, padding: 40 });
+    const c = document.getElementById('fc'); let drag = null;
+    c.addEventListener('pointerdown', e => {
+      if (L.edit) return editDown(e);
+      drag = [e.clientX, e.clientY, fv.yaw, fv.el]; c.setPointerCapture(e.pointerId); c.style.cursor = 'grabbing';
+    });
+    c.addEventListener('pointermove', e => {
+      if (L.edit) return editMove(e);
+      if (!drag) return;
+      fv.yaw = drag[2] + (e.clientX - drag[0]) * 0.008;
+      if (!L.top) fv.el = Math.max(0.18, Math.min(1.45, drag[3] + (e.clientY - drag[1]) * 0.005));
+    });
+    c.addEventListener('pointerup', () => { drag = null; c.style.cursor = 'grab'; L.dragObj = null; });
+    c.addEventListener('wheel', e => { e.preventDefault(); fv.zoom = Math.max(0.6, Math.min(2.5, fv.zoom * (e.deltaY < 0 ? 1.1 : 0.9))); }, { passive: false });
+  }
+  fv.yaw = -0.62; fv.el = L.top ? Math.PI / 2 : L.el3d; fv.zoom = 1;
+  history.replaceState(null, '', '/live?room=' + encodeURIComponent(id));
+  updateSide();
+  loadActivity(id);
+  CH.api(`/api/rooms/${encodeURIComponent(id)}/history?hours=0.05`).then(h => {      // fill the movement strip
+    const cur = L.motionHist[id] || [];
+    L.motionHist[id] = [...h.map(x => [x.ts * 1000, x.motion]), ...cur.filter(c => c[0] > (h.length ? h[h.length - 1].ts * 1000 : 0))];
+  }).catch(() => { });
+}
+function backToGrid() {
+  if (L.edit) cancelEdit();
+  L.focus = null; L.mode = 'grid';
+  document.getElementById('grid').style.display = '';
+  document.getElementById('focus').classList.remove('on');
+  document.getElementById('focusBar').style.display = 'none';
+  document.getElementById('bGrid').classList.add('on');
+  history.replaceState(null, '', '/live');
+}
+document.getElementById('bGrid').onclick = backToGrid;
+document.getElementById('bBack').onclick = backToGrid;
+function setTop(top) {
+  L.top = top; document.getElementById('b3d').classList.toggle('on', !top); document.getElementById('bTop').classList.toggle('on', top);
+  Object.values(L.views).forEach(v => v.el = top ? Math.PI / 2 : L.el3d);
+  if (fv) fv.el = top ? Math.PI / 2 : L.el3d;
+}
+document.getElementById('b3d').onclick = () => setTop(false);
+document.getElementById('bTop').onclick = () => setTop(true);
+document.getElementById('tLabels').onclick = e => { fv.labels = !fv.labels; e.target.classList.toggle('on', fv.labels); };
+document.getElementById('tRays').onclick = e => { L.noRays = !L.noRays; e.target.classList.toggle('on', !L.noRays); };
+document.getElementById('tHeat').onclick = e => { L.heat = !L.heat; e.target.classList.toggle('on', L.heat); };
+document.getElementById('tField').onclick = e => { L.noField = !L.noField; e.target.classList.toggle('on', !L.noField); };
+document.getElementById('tSpin').onclick = e => { L.spin = !L.spin; e.target.classList.toggle('on', L.spin); };
+document.getElementById('tReset').onclick = () => { fv.yaw = -0.62; fv.el = L.top ? Math.PI / 2 : L.el3d; fv.zoom = 1; };
+document.getElementById('tEdit').onclick = startEdit;
+
+function updateSide() {
+  const r = L.rooms[L.focus]; if (!r) return;
+  const rd = r.reading || {}, per = (r.scene.persons || [])[0], res = r.resident || {}, show = rd.present && r.status !== 'offline';
+  document.getElementById('fTitle').textContent = `Room ${r.id} · ${res.name}`;
+  document.getElementById('fSub').textContent = `${res.age ? res.age + ' yrs · ' : ''}Floor ${r.floor}${(res.conditions || []).length ? ' · ' + res.conditions.join(', ') : ''}`;
+  document.getElementById('fHr').textContent = show ? CH.fmtNum(rd.heart_bpm) : '–';
+  document.getElementById('fBr').textContent = show ? CH.fmtNum(rd.breathing_bpm) : '–';
+  document.getElementById('fMo').textContent = r.status !== 'offline' && rd.motion != null ? CH.fmtNum(rd.motion) : '–';
+  const signal = document.getElementById('vitalSignal');
+  signal.textContent = r.source !== 'esp32' ? '' :
+    r.status === 'offline' ? 'Sensor offline' :
+    rd.motion >= 15 ? 'Movement detected. Sit still and breathe normally.' :
+    !show || rd.heart_bpm == null || rd.breathing_bpm == null ?
+      'WiFi estimates · A dash means no stable signal. Stay still for 45 seconds. Keep both devices stationary.' :
+      'Experimental WiFi estimates · Verify independently.';
+  const src = per ? (per.estimated === 'sensor' ? 'measured by sensor' : 'estimated from vitals & movement') : '';
+  document.getElementById('fNow').innerHTML = [
+    ['Status', (STATUS[r.status] || STATUS.unknown)[1]],
+    ['Posture', per ? per.posture : (r.scene.presence === false ? 'not in room' : r.scene.presence === null ? 'unknown (calibrate sensor)' : '–')],
+    ['Position', src || '–'],
+    ['People', (r.scene.persons || []).length],
+    ['Sensor', r.status === 'offline' ? '<span style="color:#ff8a96">offline</span>' : 'online'],
+  ].map(([k, v]) => `<span>${k}</span><span>${typeof v === 'string' && v.startsWith('<') ? v : CH.esc(v)}</span>`).join('');
+  document.getElementById('fNote').textContent = per && per.estimated === 'inferred'
+    ? 'Position and posture are estimated (a single WiFi link cannot pinpoint location). Drag to rotate · scroll to zoom.'
+    : 'Drag to rotate · scroll to zoom';
+  document.getElementById('fAlerts').innerHTML = (r.alerts || []).map(a => `<div class="alertrow ${a.severity}"><b>${CH.esc(a.label)}</b><br>${CH.esc(a.message)}
+     <div class="muted2">${CH.fmtTime(a.opened_ts)} · ${a.status === 'acknowledged' ? '✔ ' + CH.esc(a.acked_by) + ' responding' : 'not acknowledged'}</div>
+     ${a.status === 'open' ? `<button class="small primary" onclick="ack(${a.id})" title="Tell the team you are on your way">✋ I'm going</button>` : ''}</div>`).join('') || '<div class="muted2">No active alerts ✅</div>';
+  const kp = per && per.keypoints;
+  document.getElementById('kpCard').style.display = kp ? '' : 'none';
+  if (kp) drawKeypoints(kp);
+}
+const ZC = { bed: ['#8f7dff', 'In bed'], chair: ['#3fa7d6', 'Chair / seat'], room: ['#4fd1a5', 'Moving about'], bathroom: ['#9cc8ff', 'Bathroom'],
+  floor: ['#ff4d5e', 'On the floor'], out: ['#59667a', 'Out of room'], offline: ['#2a3442', 'Sensor offline'], unknown: ['#3a4656', 'Unknown'] };
+async function loadActivity(id) {
+  try {
+    const a = await CH.api(`/api/rooms/${encodeURIComponent(id)}/activity?hours=24`);
+    if (L.focus !== id) return;
+    L.activity = a;
+    const tot = Object.values(a.zones).reduce((x, y) => x + y, 0);
+    const el = document.getElementById('fAct');
+    if (!tot) { el.innerHTML = '<div class="muted2">No history yet – builds up over the day.</div>'; return; }
+    const order = ['bed', 'chair', 'room', 'bathroom', 'floor', 'out', 'unknown', 'offline'].filter(k => a.zones[k]);
+    const h = sec => sec >= 3600 ? (sec / 3600).toFixed(1) + ' h' : Math.round(sec / 60) + ' min';
+    el.innerHTML = `<div class="zbar">${order.map(k => `<i title="${ZC[k][1]}: ${h(a.zones[k])}" style="width:${a.zones[k] / tot * 100}%;background:${ZC[k][0]}"></i>`).join('')}</div>
+      <div class="zleg">${order.map(k => `<span><i style="background:${ZC[k][0]}"></i>${ZC[k][1]} <b style="color:#fff">${h(a.zones[k])}</b></span>`).join('')}</div>
+      <div class="muted2" style="margin-top:6px">Covers ${h(tot)} · ${a.measured_ratio > 0.5 ? 'positions measured by radar' : 'positions estimated from vitals & movement'}</div>`;
+  } catch (e) { }
+}
+setInterval(() => { if (L.focus) loadActivity(L.focus); }, 60000);
+function drawHeat(v, lay) {
+  const a = L.activity; if (!a || !a.heat) return;
+  const { cell, nx, ny, counts } = a.heat, mx = Math.max(1, ...counts), ctx = v.ctx;
+  for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
+    const c = counts[j * nx + i]; if (!c) continue;
+    const f = Math.pow(c / mx, 0.5), x0 = i * cell, y0 = j * cell, x1 = Math.min(lay.width, x0 + cell), y1 = Math.min(lay.depth, y0 + cell);
+    ctx.beginPath(); [[x0, y0], [x1, y0], [x1, y1], [x0, y1]].forEach(([x, y], k) => { const q = v.p(x, y, 0.02); k ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1]); });
+    ctx.closePath(); ctx.fillStyle = `rgba(${Math.round(255 * f)},${Math.round(180 - 120 * f)},${Math.round(60 + 40 * (1 - f))},${0.15 + 0.55 * f})`; ctx.fill();
+  }
+}
+
+async function ack(id) { try { await CH.alertAction(id, 'ack'); } catch (e) { CH.toast(e.message, true); } }
+
+function drawKeypoints(kp) {
+  const c = document.getElementById('cKp'), ctx = c.getContext('2d'), dpr = devicePixelRatio || 1;
+  c.width = c.clientWidth * dpr; c.height = c.clientHeight * dpr; ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const pts = kp.filter(p => p && p[0] != null);
+  if (!pts.length) return;
+  const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]), mnx = Math.min(...xs), mxx = Math.max(...xs), mny = Math.min(...ys), mxy = Math.max(...ys);
+  const s = Math.min((c.clientWidth - 20) / ((mxx - mnx) || 1), (c.clientHeight - 20) / ((mxy - mny) || 1));
+  const P = p => [10 + (p[0] - mnx) * s, 10 + (p[1] - mny) * s];
+  ctx.clearRect(0, 0, c.clientWidth, c.clientHeight); ctx.strokeStyle = '#5ee6ff'; ctx.lineWidth = 2;
+  for (const [a, b] of [[5, 6], [5, 7], [7, 9], [6, 8], [8, 10], [5, 11], [6, 12], [11, 12], [11, 13], [13, 15], [12, 14], [14, 16], [0, 5], [0, 6]]) {
+    if (!kp[a] || !kp[b] || kp[a][0] == null || kp[b][0] == null) continue;
+    const [x1, y1] = P(kp[a]), [x2, y2] = P(kp[b]); ctx.globalAlpha = Math.max(0.2, Math.min(kp[a][2] ?? 1, kp[b][2] ?? 1)); ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
+}
+
+// ---------------------------------------------------------------- waveforms
+function wave(id, fn, color, secs = 8) {
+  const c = document.getElementById(id), ctx = c.getContext('2d'), dpr = devicePixelRatio || 1;
+  const w = c.clientWidth, h = c.clientHeight;
+  if (c.width !== w * dpr) { c.width = w * dpr; c.height = h * dpr; }
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, w, h);
+  ctx.strokeStyle = 'rgba(80,130,180,.15)'; ctx.beginPath(); ctx.moveTo(0, h / 2); ctx.lineTo(w, h / 2); ctx.stroke();
+  const now = (performance.now() - L.t0) / 1000;
+  ctx.strokeStyle = color; ctx.lineWidth = 1.8; ctx.shadowColor = color; ctx.shadowBlur = 6; ctx.beginPath();
+  for (let x = 0; x <= w; x += 2) { const t = now - secs + x / w * secs, v = fn(t); const y = h / 2 - v * (h / 2 - 4); x ? ctx.lineTo(x, y) : ctx.moveTo(x, y); }
+  ctx.stroke(); ctx.shadowBlur = 0;
+}
+function ecg(t, bpm) {   // stylised P-QRS-T shape repeating at the measured rate
+  const ph = (t * bpm / 60) % 1;
+  const g = (c, w, a) => a * Math.exp(-((ph - c) ** 2) / (2 * w * w));
+  return g(0.12, 0.025, 0.12) - g(0.2, 0.008, 0.15) + g(0.23, 0.012, 1) - g(0.26, 0.01, 0.3) + g(0.45, 0.05, 0.3);
+}
+function drawWaves() {
+  const r = L.rooms[L.focus]; if (!r) return;
+  const rd = r.reading || {}, ok = rd.present && r.status !== 'offline';
+  const br = ok ? rd.breathing_bpm : null, hr = ok ? rd.heart_bpm : null;
+  wave('cBreath', t => br ? Math.sin(2 * Math.PI * br / 60 * t) * 0.8 : 0, br === 0 ? '#ff4d5e' : '#7fb4ff', 20);
+  wave('cHeart', t => hr ? ecg(t, hr) * 0.9 : 0, '#ff6b81', 6);
+  const c = document.getElementById('cMove'), ctx = c.getContext('2d'), dpr = devicePixelRatio || 1, w = c.clientWidth, h = c.clientHeight;
+  if (c.width !== w * dpr) { c.width = w * dpr; c.height = h * dpr; }
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, w, h);
+  const hist = L.motionHist[L.focus] || [], now = Date.now();
+  ctx.fillStyle = 'rgba(94,230,255,.55)';
+  const top = Math.max(20, ...hist.map(x => x[1] || 0));          // auto-scale so small movements are visible
+  for (const [ts, m] of hist) { if (m == null) continue; const x = w - (now - ts) / 180000 * w, bh = Math.max(1, m / top * (h - 4)); ctx.fillRect(x - 2, h - bh, 3, bh); }
+}
+
+// ---------------------------------------------------------------- render loop
+let last = performance.now();
+function frame(nowMs) {
+  const dt = Math.min(0.1, (nowMs - last) / 1000); last = nowMs;
+  const t = (nowMs - L.t0) / 1000;
+  const draw = (v, r) => {
+    const persons = L.anim.step(r.id, r.scene.persons || [], r.scene.anchors, dt, r.scene.layout).map(p => ({ ...p, asleep: r.status === 'asleep' }));
+    Scene3D.draw(v, { ...r, persons, scene: r.scene }, t, L.OT, { motion: (r.reading || {}).motion, offline: r.scene.offline || r.status === 'offline',
+      rays: !L.noRays, field: !L.noField, tags: v === fv, trails: persons.map(p => p.trail).filter(x => x && x.length > 1), night: r.status === 'asleep' });
+  };
+  try {
+    if (L.mode === 'grid') { for (const [id, v] of Object.entries(L.views)) if (L.rooms[id]) draw(v, L.rooms[id]); }
+    else if (L.focus && L.rooms[L.focus]) {
+      const r = L.edit ? { ...L.rooms[L.focus], scene: { ...L.rooms[L.focus].scene, layout: L.edit, persons: [] } } : L.rooms[L.focus];
+      if (L.spin && !L.edit && !L.top) fv.yaw += dt * 0.12;
+      draw(fv, r);
+      if (L.heat && !L.edit) drawHeat(fv, r.scene.layout);
+      if (L.edit) drawSelection();
+      drawWaves();
+    }
+  } catch (e) { console.error(e); }
+  requestAnimationFrame(frame);
+}
+
+// ---------------------------------------------------------------- layout editor (admins)
+function startEdit() {
+  L.edit = JSON.parse(JSON.stringify(L.rooms[L.focus].scene.layout));
+  L.sel = null; L.prevTop = L.top; setTop(true); fv.yaw = 0; fv.zoom = 1;
+  document.getElementById('editor').classList.add('on'); fv.labels = true; document.getElementById('focus').classList.add('editing');
+  document.getElementById('eW').value = L.edit.width; document.getElementById('eD').value = L.edit.depth;
+  refreshSel();
+}
+function refreshSel() {
+  const s = document.getElementById('eSel');
+  s.innerHTML = '<option value="">— none —</option>' + L.edit.objects.map(o => `<option value="${CH.esc(o.id)}" ${o.id === L.sel ? 'selected' : ''}>${CH.esc((L.OT[o.type] || {}).label || o.type)} (${CH.esc(o.id)})</option>`).join('');
+  const o = L.edit.objects.find(x => x.id === L.sel);
+  document.getElementById('eOW').value = o ? o.w : ''; document.getElementById('eOD').value = o ? o.d : '';
+}
+function cancelEdit() { document.getElementById('focus').classList.remove('editing'); L.edit = null; document.getElementById('editor').classList.remove('on'); setTop(!!L.prevTop); fv.yaw = -0.62; fv.labels = false; }
+function hit(e) {
+  const rc = fv.c.getBoundingClientRect(), [x, y] = fv.unproject(e.clientX - rc.left, e.clientY - rc.top);
+  const objs = L.edit.objects.slice().reverse();
+  const o = objs.find(o => { const a = -(o.rot || 0) * Math.PI / 180, dx = x - o.x, dy = y - o.y, lx = dx * Math.cos(a) - dy * Math.sin(a), ly = dx * Math.sin(a) + dy * Math.cos(a); return Math.abs(lx) <= o.w / 2 + 0.08 && Math.abs(ly) <= o.d / 2 + 0.08; });
+  return [o, x, y];
+}
+function editDown(e) { const [o, x, y] = hit(e); L.sel = o ? o.id : null; refreshSel(); if (o) { L.dragObj = [o, x - o.x, y - o.y]; fv.c.setPointerCapture(e.pointerId); } }
+function editMove(e) {
+  if (!L.dragObj) return;
+  const rc = fv.c.getBoundingClientRect(), [x, y] = fv.unproject(e.clientX - rc.left, e.clientY - rc.top), [o, ox, oy] = L.dragObj;
+  const snap = v => Math.round(v * 20) / 20;
+  o.x = Math.max(0, Math.min(L.edit.width, snap(x - ox))); o.y = Math.max(0, Math.min(L.edit.depth, snap(y - oy)));
+}
+function drawSelection() {
+  const o = L.edit.objects.find(x => x.id === L.sel); if (!o) return;
+  const ctx = fv.ctx, a = (o.rot || 0) * Math.PI / 180;
+  ctx.strokeStyle = '#ffd34d'; ctx.lineWidth = 2; ctx.setLineDash([6, 4]); ctx.beginPath();
+  [[-1, -1], [1, -1], [1, 1], [-1, 1]].forEach(([i, j], k) => { const lx = i * (o.w / 2 + 0.05), ly = j * (o.d / 2 + 0.05); const [px, py] = fv.p(o.x + lx * Math.cos(a) - ly * Math.sin(a), o.y + lx * Math.sin(a) + ly * Math.cos(a), 0); k ? ctx.lineTo(px, py) : ctx.moveTo(px, py); });
+  ctx.closePath(); ctx.stroke(); ctx.setLineDash([]);
+}
+document.getElementById('eSel').onchange = e => { L.sel = e.target.value || null; refreshSel(); };
+document.getElementById('eW').onchange = e => L.edit.width = Math.max(1.5, Number(e.target.value) || 4);
+document.getElementById('eD').onchange = e => L.edit.depth = Math.max(1.5, Number(e.target.value) || 3.6);
+document.getElementById('eOW').onchange = e => { const o = L.edit.objects.find(x => x.id === L.sel); if (o) o.w = Math.max(0.03, Number(e.target.value)); };
+document.getElementById('eOD').onchange = e => { const o = L.edit.objects.find(x => x.id === L.sel); if (o) o.d = Math.max(0.03, Number(e.target.value)); };
+document.getElementById('eRot').onclick = () => { const o = L.edit.objects.find(x => x.id === L.sel); if (o) o.rot = ((o.rot || 0) + 90) % 360; };
+document.getElementById('eDel').onclick = () => { L.edit.objects = L.edit.objects.filter(x => x.id !== L.sel); L.sel = null; refreshSel(); };
+document.getElementById('eAdd').onchange = e => {
+  const t = e.target.value; if (!t) return;
+  const size = { bed: [1, 2.05], wardrobe: [1, 0.6], bathroom: [1.2, 1.6], door: [0.9, 0.06], window: [1, 0.04], table: [0.8, 0.5], sofa: [1.6, 0.8], chair: [0.6, 0.6], tv: [1.0, 0.08], wheelchair: [0.65, 1.0], commode: [0.5, 0.5], sensor: [0.1, 0.06], router: [0.25, 0.12], radar: [0.12, 0.05] }[t] || [0.5, 0.5];
+  let id = t, i = 2; while (L.edit.objects.some(o => o.id === id)) id = t + i++;
+  L.edit.objects.push({ id, type: t, x: L.edit.width / 2, y: L.edit.depth / 2, w: size[0], d: size[1], rot: 0 });
+  L.sel = id; e.target.value = ''; refreshSel();
+};
+document.getElementById('eDefault').onclick = async () => { if (!confirm('Reset this room to the default layout?')) return; await CH.api(`/api/admin/rooms/${encodeURIComponent(L.focus)}/layout`, { method: 'DELETE', admin: true }); CH.toast('Default layout restored'); cancelEdit(); };
+document.getElementById('eSave').onclick = async () => {
+  try { await CH.api(`/api/admin/rooms/${encodeURIComponent(L.focus)}/layout`, { method: 'PUT', body: L.edit, admin: true }); CH.toast('Layout saved'); L.rooms[L.focus].scene.layout = L.edit; cancelEdit(); }
+  catch (e) { CH.toast(e.message, true); }
+};
+document.getElementById('eAll').onclick = async () => {
+  if (!confirm('Use this layout for EVERY room? (Rooms with a different shape can be adjusted afterwards.)')) return;
+  try { await CH.api('/api/admin/layout/apply-all', { method: 'POST', body: { layout: L.edit }, admin: true }); CH.toast('Layout applied to all rooms'); cancelEdit(); }
+  catch (e) { CH.toast(e.message, true); }
+};
+document.getElementById('eCancel').onclick = cancelEdit;
+document.addEventListener('keydown', e => {
+  if (!L.edit) { if (e.key === 'Escape' && L.mode === 'focus') backToGrid(); return; }
+  if ((e.key === 'Delete' || e.key === 'Backspace') && L.sel && document.activeElement.tagName !== 'INPUT') document.getElementById('eDel').click();
+  if (e.key === 'r' && document.activeElement.tagName !== 'INPUT') document.getElementById('eRot').click();
+});
+init().catch(e => document.body.insertAdjacentHTML('beforeend', `<div class="empty">${CH.esc(e.message)}</div>`));
+</script>
+</body>
+</html>

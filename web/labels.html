@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0d2433">
+<title>CareHub – Door labels</title>
+<script src="/theme.js"></script>
+<script src="/i18n.js"></script>
+<link rel="stylesheet" href="/app.css">
+<link rel="icon" href="/favicon.svg">
+<style>
+  .page{max-width:1000px;margin:0 auto;padding:14px 18px}
+  .bar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:12px}
+  .warn{background:var(--warn-bg);color:var(--warn);padding:9px 12px;border-radius:8px;margin-bottom:12px;font-size:13.5px}
+  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px}
+  .lab{background:#fff;color:#111;border:1px dashed #999;border-radius:10px;padding:12px;text-align:center;break-inside:avoid}
+  .lab .r{font-size:30px;font-weight:800;line-height:1}
+  .lab .n{font-size:14px;margin:2px 0 6px;min-height:18px}
+  .lab svg{width:150px;height:150px}
+  .lab .h{font-size:12px;margin-top:4px}
+  @media print{.page{padding:0;max-width:none}.grid{grid-template-columns:repeat(3,1fr);gap:8mm}.lab{border:1px solid #bbb}.lab svg{width:45mm;height:45mm}}
+</style>
+</head>
+<body>
+<div class="page">
+  <div class="bar noprint"><b>Door labels for room checks</b>
+    <select id="floor"></select>
+    <label style="display:flex;gap:6px;align-items:center;margin:0;color:var(--ink);font-weight:500"><input type="checkbox" id="names"> Show resident names</label>
+    <button class="primary" style="margin-left:auto" onclick="window.print()">🖨 Print</button></div>
+  <div class="noprint muted" style="margin-bottom:10px">Stick one label at each door. Staff scan it with the phone camera and record the check in one tap
+    (they need to be signed in to CareHub on that phone).</div>
+  <div id="warn"></div>
+  <div class="grid" id="grid"></div>
+</div>
+<script src="/common.js"></script>
+<script src="/qr.js"></script>
+<script>
+let rooms = [];
+function render() {
+  const f = document.getElementById('floor').value, names = document.getElementById('names').checked;
+  const base = location.origin;
+  document.getElementById('warn').innerHTML = /^(http:\/\/)?(localhost|127\.)/.test(base) || location.protocol !== 'https:'
+    ? `<div class="warn noprint">These codes point to <b>${CH.esc(base)}</b>. Phones can only use them if that address works on the phones –
+       open this page from the address staff use on their phones (for example <b>https://&lt;this computer&gt;.local</b>) before printing.</div>` : '';
+  document.getElementById('grid').innerHTML = rooms.filter(r => !f || r.floor === f).map(r => {
+    const url = `${base}/check?room=${encodeURIComponent(r.id)}`;
+    return `<div class="lab"><div class="r">${CH.esc(r.id)}</div><div class="n">${names ? CH.esc(r.resident.name || '') : ''}</div>
+      ${QR.svg(url, { scale: 4, margin: 2 })}<div class="h">📱 Scan for a room check</div></div>`;
+  }).join('');
+}
+(async () => {
+  const s = await CH.api('/api/summary');
+  CH.header('admin', s.facility, s.me);
+  rooms = (await CH.api('/api/rooms')).sort((a, b) => a.id.localeCompare(b.id, undefined, { numeric: true }));
+  const fl = document.getElementById('floor');
+  fl.innerHTML = '<option value="">All floors</option>' + s.floors.map(f => `<option value="${CH.esc(f)}">Floor ${CH.esc(f)}</option>`).join('');
+  fl.onchange = render; document.getElementById('names').onchange = render;
+  render();
+})().catch(e => document.getElementById('grid').innerHTML = `<div class="empty">${CH.esc(e.message)}</div>`);
+</script>
+</body>
+</html>

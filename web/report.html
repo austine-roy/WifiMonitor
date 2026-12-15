@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0d2433">
+<title>CareHub – Shift handover</title>
+<script src="/theme.js"></script>
+<script src="/i18n.js"></script>
+<link rel="stylesheet" href="/app.css">
+<link rel="icon" href="/favicon.svg">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/icon-192.png">
+<style>
+  .page{padding:14px 20px;max-width:1100px;margin:0 auto}
+  .bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:12px}
+  .rep-h{display:flex;justify-content:space-between;align-items:flex-end;margin:6px 0 12px}
+  .rep-h h2{margin:0;font-size:20px}
+  .res{margin-bottom:10px}
+  .res .hd{display:flex;align-items:center;gap:10px;padding:10px 14px;border-bottom:1px solid var(--line)}
+  .res .hd .rid{font-size:17px;font-weight:800;min-width:48px}
+  .res .bd{padding:10px 14px;display:grid;grid-template-columns:1.3fr 1fr;gap:14px}
+  .flags{margin:0 0 8px;padding-left:18px;color:var(--crit);font-weight:600}
+  .line{font-size:13px;margin:3px 0} .line b{display:inline-block;min-width:78px;color:var(--muted);font-weight:600}
+  .small-t td,.small-t th{padding:4px 6px;font-size:12px}
+  .note{border-left:3px solid var(--accent);padding:3px 8px;margin:4px 0;font-size:13px;background:var(--panel-2)}
+  .note .m{color:var(--muted);font-size:11px}
+  .ok-row .hd{border-bottom:0}
+  .sign{display:grid;grid-template-columns:1fr 1fr;gap:30px;margin:26px 0 10px}
+  .sign div{border-top:1px solid #333;padding-top:4px;font-size:12px;color:#555}
+  @media (max-width:800px){.res .bd{grid-template-columns:1fr}}
+  @media print{.page{padding:0;max-width:none}.res{break-inside:avoid}.bd{grid-template-columns:1.3fr 1fr!important}}
+</style>
+</head>
+<body>
+<div class="page">
+  <div class="bar noprint">
+    <b>Floor</b><select id="floor"></select>
+    <b>Period</b><select id="hours"><option value="8">last 8 h</option><option value="12" selected>last 12 h</option><option value="24">last 24 h</option></select>
+    <label style="display:flex;gap:6px;align-items:center;margin:0;color:var(--ink);font-weight:500"><input type="checkbox" id="onlyFlags"> Only residents needing attention</label>
+    <span style="margin-left:auto" class="row"><button onclick="load()">Refresh</button><button class="primary" onclick="window.print()">🖨 Print / PDF</button></span>
+  </div>
+  <div id="out"><div class="empty">Loading…</div></div>
+</div>
+<script src="/common.js"></script>
+<script>
+let R = null;
+const SEVB = { critical: 'b-crit', warning: 'b-warn', info: 'b-info' };
+async function load() {
+  const f = document.getElementById('floor').value, h = document.getElementById('hours').value;
+  R = await CH.api(`/api/report?hours=${h}` + (f ? '&floor=' + encodeURIComponent(f) : ''));
+  render();
+}
+function render() {
+  const t = R.totals, only = document.getElementById('onlyFlags').checked;
+  const list = R.residents.filter(r => !only || r.flags.length);
+  const fmtR = ts => new Date(ts * 1000).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' });
+  document.getElementById('out').innerHTML = `
+    <div class="rep-h"><div><h2>Shift handover – ${CH.esc(R.floor ? 'Floor ' + R.floor : 'All floors')}</h2>
+      <div class="muted">${CH.esc(R.facility)} · ${fmtR(R.from_ts)} → ${fmtR(R.to_ts)}</div></div>
+      <div class="muted">Printed ${new Date().toLocaleString()}</div></div>
+    ${R.shifts && R.shifts.length ? `<div class="panel" style="padding:8px 14px;margin-bottom:12px;font-size:13px"><b>Staff on duty:</b> ${R.shifts.map(s =>
+      `${CH.esc(s.name || s.username)} <span class="muted">(${s.floor ? 'floor ' + CH.esc(s.floor) : 'all floors'}, ${CH.fmtTime(s.start_ts)}–${s.end_ts ? CH.fmtTime(s.end_ts) : 'now'})</span>`).join(' · ')}</div>` : ''}
+    <div class="grid4" style="margin-bottom:12px">
+      ${[['Residents', t.residents], ['Need attention', t.needs_attention], ['Alerts (critical)', `${t.alerts} (${t.critical})`], ['Unresolved', t.unresolved]]
+        .map(([l, v], i) => `<div class="panel kpi"><div class="l">${l}</div><div class="v" style="color:${(i === 3 && t.unresolved) || (i === 1 && t.needs_attention) ? 'var(--crit)' : 'inherit'}">${v}</div></div>`).join('')}
+    </div>
+    ${list.map(res).join('') || '<div class="panel empty">No residents need attention in this period. ✅</div>'}
+    <div class="sign"><div>Handed over by (name, signature, time)</div><div>Received by (name, signature, time)</div></div>`;
+}
+function res(r) {
+  const p = r.room.resident || {}, v = r.vitals || {}, s = r.sleep && r.sleep.data, st = { asleep: ['b-sleep', 'Asleep'], awake: ['b-ok', 'Awake'], out_of_room: ['b-info', 'Out of room'], offline: ['b-off', 'Sensor offline'] }[r.status] || ['b-off', r.status];
+  const al = [...r.carried_over, ...r.alerts];
+  if (!r.flags.length && !al.length && !r.notes.length)
+    return `<div class="panel res ok-row"><div class="hd"><span class="rid">${CH.esc(r.room.id)}</span><b>${CH.esc(p.name)}</b><span class="badge ${st[0]}">${st[1]}</span>
+      <span class="muted">${[`HR ${CH.fmtNum(v.hr_min)}–${CH.fmtNum(v.hr_max)}`, `breathing ${CH.fmtNum(v.br_min)}–${CH.fmtNum(v.br_max)}`, s && s.status === 'ok' ? 'sleep ' + s.score + '/100' : ''].filter(Boolean).join(' · ')}</span><span style="margin-left:auto" class="badge b-ok">no concerns</span>
+      <button class="small noprint" onclick="addNote(${CH.js(r.room.id)})">+ note</button></div></div>`;
+  return `<div class="panel res"><div class="hd"><span class="rid">${CH.esc(r.room.id)}</span><div><b>${CH.esc(p.name)}</b> <span class="muted">${p.age ? p.age + ' yrs · ' : ''}${CH.esc((p.conditions || []).join(', '))}</span></div>
+      <span class="badge ${st[0]}" style="margin-left:auto">${st[1]} now</span>
+      <a class="noprint" style="font-size:12px" href="/resident?room=${encodeURIComponent(r.room.id)}">7-day report</a></div>
+    <div class="bd"><div>
+      ${r.flags.length ? `<ul class="flags">${r.flags.map(f => `<li>${CH.esc(f)}</li>`).join('')}</ul>` : ''}
+      ${al.length ? `<table class="small-t"><tr><th>Time</th><th>Alert</th><th>Response</th><th>Outcome</th></tr>${al.map(a => `<tr>
+        <td style="white-space:nowrap">${CH.fmtTime(a.opened_ts)}</td><td><span class="badge ${SEVB[a.severity]}">${a.severity[0].toUpperCase()}</span> ${CH.esc(a.message)}</td>
+        <td>${a.acked_ts ? CH.esc(a.acked_by || '') + ' · ' + CH.dur(a.acked_ts - a.opened_ts) : '<b style="color:var(--crit)">not acknowledged</b>'}</td>
+        <td>${a.status === 'resolved' ? CH.esc(a.note || 'resolved') + (a.resolved_by ? ' <span class="muted">– ' + CH.esc(a.resolved_by) + '</span>' : '') : '<b style="color:var(--crit)">OPEN</b>'}</td></tr>`).join('')}</table>` : '<div class="muted">No alerts this shift.</div>'}
+    </div><div>
+      <div class="line"><b>Heart rate</b>${CH.fmtNum(v.hr_avg)} avg (${CH.fmtNum(v.hr_min)}–${CH.fmtNum(v.hr_max)}) bpm</div>
+      <div class="line"><b>Breathing</b>${CH.fmtNum(v.br_avg, 1)} avg (${CH.fmtNum(v.br_min)}–${CH.fmtNum(v.br_max)}) /min</div>
+      <div class="line"><b>In room</b>${v.presence_ratio != null ? Math.round(v.presence_ratio * 100) + '%' : '–'} · activity ${CH.fmtNum(v.motion_avg)}%</div>
+      ${r.zones && Object.keys(r.zones).length ? `<div class="line"><b>Time</b>${[['floor', '<b style="color:var(--crit)">on the floor</b>'], ['bed', 'in bed'], ['chair', 'in chair'], ['room', 'moving about'], ['bathroom', 'bathroom'], ['out', 'out of room']]
+        .filter(([k]) => r.zones[k] >= 60).map(([k, l]) => `${l} ${r.zones[k] >= 3600 ? (r.zones[k] / 3600).toFixed(1) + ' h' : Math.round(r.zones[k] / 60) + ' min'}`).join(' · ')}</div>` : ''}
+      ${(r.checks || []).some(c => c.outcome === 'repositioned') ? `<div class="line"><b>Repositioned</b>${r.checks.filter(c => c.outcome === 'repositioned').map(c => CH.fmtTime(c.ts) + ' ' + CH.esc(c.by_name || '')).join(' · ')}</div>` : ''}
+      <div class="line"><b>Room checks</b>${r.checks && r.checks.length ? `${r.checks.length} · last ${CH.fmtTime(r.checks[r.checks.length - 1].ts)} ${CH.esc(r.checks[r.checks.length - 1].by_name || '')}${r.checks.some(c => c.outcome === 'attention') ? ' · <b style="color:var(--warn)">needed attention</b>' : ''}` : 'none recorded'}</div>
+      <div class="line"><b>Last night</b>${s && s.status === 'ok' ? `score ${s.score}, ${CH.fmtNum(s.asleep_hours, 1)} h asleep, ${s.wake_episodes} awakenings` : 'no sleep report'}</div>
+      ${p.notes ? `<div class="line"><b>Care plan</b>${CH.esc(p.notes)}</div>` : ''}
+      <div style="margin-top:8px"><b style="font-size:12px;color:var(--muted)">SHIFT NOTES</b>
+        ${r.notes.map(n => `<div class="note">${CH.esc(n.text)}<div class="m">${CH.esc(n.author)} · ${CH.fmtDT(n.ts)}</div></div>`).join('') || '<div class="muted" style="font-size:12px">none</div>'}
+        <button class="small noprint" style="margin-top:4px" onclick="addNote(${CH.js(r.room.id)})">+ Add note for next shift</button></div>
+    </div></div></div>`;
+}
+async function addNote(room) {
+  const text = prompt(`Note for the next shift – room ${room}:`);
+  if (!text) return;
+  try {
+    await CH.api(`/api/rooms/${encodeURIComponent(room)}/notes`, { method: 'POST', body: { text } });
+  } catch (e) {
+    if (e.status !== 428) return CH.toast(e.message, true);
+    const who = await CH.identify('Shared screen – confirm who is writing this note.');
+    if (!who) return;
+    await CH.api(`/api/rooms/${encodeURIComponent(room)}/notes`, { method: 'POST', body: Object.assign({ text }, who) });
+  }
+  CH.toast('Note saved'); load();
+}
+document.getElementById('floor').onchange = load;
+document.getElementById('hours').onchange = load;
+document.getElementById('onlyFlags').onchange = render;
+(async () => {
+  try {
+    const s = await CH.api('/api/summary');
+    CH.header('report', s.facility, s.me);
+    const fl = document.getElementById('floor');
+    fl.innerHTML = '<option value="">All floors</option>' + s.floors.map(f => `<option value="${CH.esc(f)}">Floor ${CH.esc(f)}</option>`).join('');
+    const myFloor = CH.store.get('floor', 'all'); if (myFloor !== 'all') fl.value = myFloor;
+    await load();
+  } catch (e) { document.getElementById('out').innerHTML = `<div class="empty">${CH.esc(e.message)}</div>`; }
+})();
+</script>
+</body>
+</html>

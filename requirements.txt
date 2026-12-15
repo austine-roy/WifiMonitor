@@ -1,0 +1,5 @@
+# CareHub needs only the Python standard library (3.9+).
+# Optional – only for rooms with source "mqtt":
+paho-mqtt>=1.6,<3
+# Optional – only for Web Push (phone alerts while the app is closed; included in the Docker image):
+cryptography>=42

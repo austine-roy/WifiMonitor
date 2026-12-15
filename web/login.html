@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0d2433">
+<title>CareHub – Sign in</title>
+<script src="/theme.js"></script>
+<script src="/i18n.js"></script>
+<link rel="stylesheet" href="/app.css">
+<link rel="icon" href="/favicon.svg">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/icon-192.png">
+<style>
+  body{display:flex;min-height:100vh;align-items:center;justify-content:center;background:#0d2433}
+  html[data-theme=dark] body{background:radial-gradient(900px 500px at 70% 0%,rgba(110,168,255,.14),transparent 60%),radial-gradient(700px 400px at 0% 100%,rgba(167,139,250,.10),transparent 60%),#080b12}
+  .box{animation:rise .6s var(--ease-out) both}
+  html[data-theme=dark] .box{border:1px solid var(--line);box-shadow:0 30px 80px -20px rgba(0,0,0,.7),0 0 0 1px rgba(110,168,255,.05)}
+  .box{background:var(--panel);border-radius:14px;padding:28px;width:min(380px,92vw);box-shadow:0 20px 60px rgba(0,0,0,.35)}
+  h1{margin:0 0 2px;font-size:22px} .fac{color:var(--muted);margin-bottom:20px}
+  .box input,.box select{width:100%;padding:11px;font-size:16px;margin-bottom:12px}
+  .box button.primary{width:100%;padding:12px;font-size:16px}
+  .err{color:var(--crit);min-height:20px;font-weight:600;margin:4px 0 8px}
+  .alt{margin-top:16px;font-size:13px;text-align:center}
+  .setup{background:var(--warn-bg);color:var(--warn);padding:10px;border-radius:8px;margin-bottom:14px;font-size:13px}
+</style>
+</head>
+<body>
+<div class="box">
+  <h1>CareHub</h1><div class="fac" id="fac">&nbsp;</div>
+  <div id="setup" class="setup" style="display:none">No staff accounts exist yet. <a href="/admin#staff">Create the first admin</a> now.</div>
+  <form id="sf" class="setup" style="display:none">
+    <b>First-time setup</b><br>No staff accounts exist yet. Enter the <b>setup code</b> shown in the server log
+    (<code>docker compose logs carehub</code>, or the file <code>data/setup-code.txt</code>) to create the first admin.
+    <input id="scode" placeholder="XXXX-XXXX-XXXX" autocomplete="off" style="width:100%;margin:8px 0;text-transform:uppercase">
+    <div class="err" id="serr"></div>
+    <button class="primary" type="submit">Continue to setup</button>
+  </form>
+  <form id="f">
+    <label data-t="Staff member">Staff member</label>
+    <select id="user"></select>
+    <input id="userText" placeholder="username" autocomplete="username" style="display:none">
+    <label data-t="PIN / password">PIN / password</label>
+    <input id="pin" type="password" inputmode="numeric" autocomplete="current-password" required>
+    <div class="err" id="err"></div>
+    <button class="primary" type="submit" data-t="Sign in">Sign in</button>
+  </form>
+  <div class="alt"><a href="#" id="tokLink">Nurse-station screen? Use an access token</a></div>
+  <form id="tf" style="display:none;margin-top:12px">
+    <input id="tok" type="password" placeholder="CAREHUB_TOKEN">
+    <button class="primary" type="submit">Use token on this screen</button>
+  </form>
+</div>
+<script src="/common.js"></script>
+<script>
+const next = new URLSearchParams(location.search).get('next') || '/';
+const safeNext = next.startsWith('/') && !next.startsWith('//') ? next : '/';
+document.querySelectorAll('[data-t]').forEach(e => { e.textContent = CH.t(e.dataset.t); });
+document.querySelector('.box').insertAdjacentHTML('beforeend', `<div style="text-align:center;margin-top:12px"><select id="langPick" style="font-size:13px" aria-label="Language">${Object.entries(CHI18N.LANGS).map(([k, l]) => `<option value="${k}" ${CHI18N.lang === k ? 'selected' : ''}>🌐 ${l}</option>`).join('')}</select></div>`);
+document.getElementById('langPick').onchange = e => CHI18N.set(e.target.value);
+document.getElementById('userText').placeholder = CH.t('username');
+(async () => {
+  const a = await (await fetch('/api/auth')).json();
+  document.getElementById('fac').textContent = a.facility;
+  if (a.me && !location.search.includes('switch')) { location.replace(safeNext); return; }
+  if (a.setup_mode) document.getElementById(a.me ? 'setup' : 'sf').style.display = '';
+  const sel = document.getElementById('user');
+  if (a.staff.length) {
+    sel.innerHTML = `<option value="">${CH.t('— choose your name —')}</option>` + a.staff.map(s => `<option value="${s.username.replace(/"/g, '')}">${s.name.replace(/</g, '&lt;')}</option>`).join('') + '<option value="__other">Other (type username)…</option>';
+  } else { sel.style.display = 'none'; document.getElementById('userText').style.display = ''; }
+  try { const last = localStorage.getItem('carehub.lastuser'); if (last) sel.value = last; } catch { }
+  sel.onchange = () => { document.getElementById('userText').style.display = sel.value === '__other' ? '' : 'none'; };
+  (sel.value ? document.getElementById('pin') : sel).focus();
+})();
+document.getElementById('f').onsubmit = async e => {
+  e.preventDefault();
+  const sel = document.getElementById('user');
+  const username = (sel.style.display === 'none' || sel.value === '__other') ? document.getElementById('userText').value : sel.value;
+  const r = await fetch('/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username, pin: document.getElementById('pin').value }) });
+  const d = await r.json();
+  if (!r.ok) { document.getElementById('err').textContent = d.error; document.getElementById('pin').value = ''; return; }
+  try { localStorage.setItem('carehub.lastuser', username); localStorage.removeItem('carehub.token'); } catch { }
+  if (d.change_password) {
+    // admin with a password shorter than 8 characters: change it now (alerts keep working either way)
+    const old = document.getElementById('pin').value;
+    for (;;) {
+      const nw = prompt('Admin accounts now need a password of at least 8 characters.\nChoose a new password (8+ characters):');
+      if (nw === null) break;
+      if (nw.length < 8) { alert('At least 8 characters, please.'); continue; }
+      if (prompt('Repeat the new password:') !== nw) { alert('The two entries do not match.'); continue; }
+      const c = await fetch('/api/me/pin', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ old, new: nw }) });
+      if (!c.ok) { alert((await c.json()).error); continue; }
+      await fetch('/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username, pin: nw }) });
+      alert('Password changed.');
+      break;
+    }
+  }
+  location.replace(safeNext);
+};
+document.getElementById('sf').onsubmit = async e => {
+  e.preventDefault();
+  const r = await fetch('/api/setup', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code: document.getElementById('scode').value }) });
+  const d = await r.json();
+  if (!r.ok) { document.getElementById('serr').textContent = d.error; return; }
+  location.replace('/admin#staff');
+};
+document.getElementById('tokLink').onclick = e => { e.preventDefault(); document.getElementById('tf').style.display = ''; document.getElementById('tok').focus(); };
+document.getElementById('tf').onsubmit = async e => {
+  e.preventDefault();
+  const t = document.getElementById('tok').value.trim();
+  // the server turns the token into an HttpOnly cookie: page scripts never hold it, it never appears in URLs
+  const r = await fetch('/api/kiosk', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token: t }) });
+  if (!r.ok) { document.getElementById('err').textContent = (await r.json()).error || 'Token not accepted'; return; }
+  try { localStorage.removeItem('carehub.token'); } catch { }
+  location.replace(safeNext);
+};
+</script>
+</body>
+</html>

@@ -1,0 +1,32 @@
+# HTTPS in front of CareHub (docker compose --profile https up -d).
+# Caddy creates its own local certificate authority, so it works on a LAN without a public domain.
+# Phones/tablets must trust that CA once:  open http://<server-ip>/ca.crt on the device and install it
+# (iPhone: Settings → General → About → Certificate Trust Settings → enable full trust).
+{
+	local_certs
+	skip_install_trust
+	# browsers send no server name (SNI) for https://<ip>: use the IP's certificate then
+	default_sni {$CAREHUB_IP:127.0.0.1}
+}
+
+# Plain HTTP: hand out the root certificate, send everything else to HTTPS
+http://{$CAREHUB_HOST:localhost}, http://{$CAREHUB_IP:127.0.0.1} {
+	handle /ca.crt {
+		root * /data/caddy/pki/authorities/local
+		rewrite * /root.crt
+		header Content-Type application/x-x509-ca-cert
+		file_server
+	}
+	handle {
+		redir https://{host}{uri} permanent
+	}
+}
+
+{$CAREHUB_HOST:localhost}, {$CAREHUB_IP:127.0.0.1} {
+	tls internal
+	encode gzip
+	reverse_proxy carehub:8800 {
+		flush_interval -1          # stream Server-Sent Events (live updates) immediately
+		header_up X-Forwarded-Proto https
+	}
+}

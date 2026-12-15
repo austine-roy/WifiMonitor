@@ -1,0 +1,607 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CareHub – Admin</title>
+<script src="/theme.js"></script>
+<script src="/i18n.js"></script>
+<link rel="stylesheet" href="/app.css">
+<link rel="icon" href="/favicon.svg">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/icon-192.png">
+<meta name="theme-color" content="#0d2433">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<style>
+  .wrap{display:grid;grid-template-columns:200px 1fr;gap:14px;padding:14px 20px;align-items:start}
+  .tabs{display:flex;flex-direction:column;gap:2px;position:sticky;top:70px}
+  .tabs button{text-align:left;border:0;background:transparent;padding:9px 12px;border-radius:7px}
+  .tabs button.on{background:var(--on);color:#fff}
+  .tabhelp{background:var(--info-bg);color:var(--ink);border-radius:10px;padding:9px 12px;margin-bottom:12px;font-size:13.5px;line-height:1.45}
+  .body{min-width:0}
+  .body .panel{margin-bottom:14px}
+  .pad{padding:14px}
+  .form{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:12px}
+  .form .wide{grid-column:1/-1}
+  .form input,.form select,.form textarea{width:100%}
+  .thr{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:10px}
+  .tier{border:1px solid var(--line);border-radius:8px;padding:10px;margin-bottom:8px;display:grid;grid-template-columns:110px 1fr 1fr 34px;gap:10px;align-items:end}
+  .chk{display:flex;gap:8px;flex-wrap:wrap}
+  .chk label{display:flex;gap:4px;align-items:center;font-weight:500;color:var(--ink);margin:0}
+  textarea.code{font-family:ui-monospace,Menlo,monospace;font-size:12px;width:100%;height:60vh}
+  .help{font-size:12px;color:var(--muted);margin-top:4px}
+  .tbl-wrap{max-height:65vh;overflow:auto}
+  @media (max-width:900px){.wrap{grid-template-columns:1fr}.tabs{flex-direction:row;flex-wrap:wrap;position:static}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="tabs" id="tabs"></div>
+  <div class="body" id="body"></div>
+</div>
+<script src="/common.js"></script>
+<script>
+const A = { cfg: null, tab: location.hash.slice(1) || 'rooms', floors: [], roles: [] };
+const api = (p, o = {}) => CH.api(p, Object.assign({ admin: true }, o));
+const TABS = [['rooms', '🛏 Rooms & residents'], ['staff', '👥 Staff accounts'], ['devices', '📡 Sensors'], ['escalation', '⏫ Who gets alerted'], ['contacts', '☎ Phone numbers & contacts'],
+  ['thresholds', '📈 Alert limits'], ['facility', '🏥 Home, floors & night hours'], ['integrations', '🔌 Lights, PA & nurse-call'], ['health', '🩺 System health & backups'],
+  ['audit', '📜 Who did what'], ['raw', '⚙️ Advanced (JSON)']];
+// one plain sentence on top of each section
+const TAB_HELP = {
+  rooms: 'Each room and the resident who lives there. Add the name and conditions so alerts say who needs help. ⚡ Generate rooms creates many at once.',
+  staff: 'One account per person, so the log shows who responded. Nurses get “nurse”, shift leads “senior”, managers “admin” (8+ character password).',
+  devices: 'The sensors (CareHub Room Nodes) the system can hear. New ones appear here and create their room by themselves. Calibrate each room once while it is empty.',
+  escalation: 'What happens when nobody answers an alert: after how many seconds, who is told (@floor = the floor\'s nurse station, @duty = the staff on shift) and how (SMS, call, Telegram, e-mail).',
+  contacts: 'Phone numbers, Telegram and e-mail addresses that “Who gets alerted” can use. Use ▶ Test to check each one.',
+  thresholds: 'When CareHub raises an alert (for example heart rate above 110). These are the defaults – a single resident can have their own limits under Rooms → Edit.',
+  facility: 'The home\'s name, the night hours (used for sleep reports, night mode and wandering alerts), the nurse contact of each floor and the daily summary.',
+  integrations: 'Optional: switch on a corridor light or buzzer, make a PA announcement, or tell Home Assistant / a nurse-call system when an alert opens.',
+  health: 'Is every sensor reporting, are the alert channels ready, and when did the last backup run.',
+  audit: 'Every important action with who did it and when – useful for incident reviews.',
+  raw: 'For IT staff: the whole configuration as JSON. Mistakes here can break things – the other sections are safer.',
+};
+const SOURCES = { simulate: 'Simulated (demo)', ruview: 'RuView sensing server (REST)', esp32: 'CareHub ESP32 on normal WiFi (UDP)', push: 'HTTP push (any device)', mqtt: 'RuView via MQTT' };
+const THR_HELP = {
+  hr_high_warn: 'Heart rate above → warning (bpm)', hr_high_crit: 'Heart rate above → critical', hr_low_warn: 'Heart rate below → warning', hr_low_crit: 'Heart rate below → critical',
+  br_high_warn: 'Breathing above → warning (/min)', br_high_crit: 'Breathing above → critical', br_low_warn: 'Breathing below → warning', br_low_crit: 'Breathing below → critical',
+  apnea_bpm: 'Breathing below this = not breathing', warn_sustain_secs: 'Warning must last (s)', crit_sustain_secs: 'Critical must last (s)', apnea_sustain_secs: 'Apnea must last (s)',
+  clear_secs: 'Normal for (s) before auto-clear', min_confidence: 'Ignore vitals below this confidence (0-1)', inactivity_day_minutes: 'Daytime no-movement alert (min)',
+  out_of_room_night_minutes: 'Out of room at night alert (min)', offline_secs: 'Sensor offline alert (s)', poor_sleep_min_hours: 'Poor sleep if asleep less than (h)',
+  poor_sleep_min_efficiency: 'Poor sleep if efficiency below (0-1)', poor_sleep_max_wake_episodes: 'Poor sleep if awakenings above', poor_sleep_max_apnea_per_hour: 'Poor sleep if breathing pauses/h above' };
+
+async function load() { A.cfg = await api('/api/admin/config'); if (!A.kinds) try { A.kinds = await CH.api('/api/kinds'); } catch { A.kinds = {}; } }
+function nav() {
+  document.getElementById('tabs').innerHTML = TABS.map(([k, l]) => `<button class="${A.tab === k ? 'on' : ''}" onclick="go('${k}')">${l}</button>`).join('');
+}
+async function go(t) { A.tab = t; location.hash = t; nav(); await render(); }
+async function save(path, body, method = 'PUT', msg = 'Saved') {
+  try { await api(path, { method, body }); CH.toast('✓ ' + msg); await load(); await render(); return true; }
+  catch (e) { CH.toast('✗ ' + e.message, true); return false; }
+}
+const val = id => document.getElementById(id).value.trim();
+const B = () => document.getElementById('body');
+
+async function render() {
+  const f = { staff: rStaff, rooms: rRooms, devices: rDevices, contacts: rContacts, escalation: rEsc, integrations: rInt, thresholds: rThr, facility: rFac, health: rHealth, audit: rAudit, raw: rRaw }[A.tab] || rRooms;
+  await f();
+  if (TAB_HELP[A.tab]) B().insertAdjacentHTML('afterbegin', `<div class="tabhelp">💡 ${TAB_HELP[A.tab]} <a href="/help#setup">More help</a></div>`);
+}
+
+// ---------------------------------------------------------------- staff
+const ROLE_HELP = { nurse: 'Monitor, acknowledge & resolve alerts, reports', senior: '+ run sleep analysis, demo events', admin: '+ everything in Admin' };
+async function rStaff() {
+  const { users, roles } = await api('/api/admin/users');
+  const floors = [...new Set((A.cfg.rooms || []).map(r => String(r.floor)))].sort();
+  const setup = !users.some(u => u.active && u.role === 'admin');
+  B().innerHTML = `${setup ? `<div class="panel pad" style="background:var(--warn-bg);border-color:#f3c98b;margin-bottom:14px"><b>Step 1: create the first admin account.</b> Until a staff account exists (and no access token is set), CareHub is open to anyone on the network.</div>` : ''}
+    <div class="panel"><h2>Staff accounts <span class="muted">(${users.filter(u => u.active).length} active)</span><button class="primary" style="margin-left:auto" onclick="editUser()">+ Add staff member</button></h2>
+    ${users.length ? `<div class="tbl-wrap"><table><tr><th>Name</th><th>Username</th><th>Role</th><th>Floor</th><th>Phone</th><th>Last sign-in</th><th>Status</th><th></th></tr>
+    ${users.map(u => `<tr><td><b>${CH.esc(u.name)}</b></td><td><code>${CH.esc(u.username)}</code></td><td><span class="badge ${u.role === 'admin' ? 'b-crit' : u.role === 'senior' ? 'b-warn' : 'b-info'}">${u.role}</span></td>
+      <td>${CH.esc(u.floor || 'all')}</td><td>${CH.esc(u.phone || '')}</td><td>${u.last_login_ts ? CH.fmtDT(u.last_login_ts) : '<span class="muted">never</span>'}</td>
+      <td>${u.active ? '<span class="badge b-ok">active</span>' : '<span class="badge b-off">disabled</span>'}</td>
+      <td style="white-space:nowrap"><button class="small" onclick='editUser(${JSON.stringify(u).replace(/'/g, "&#39;")})'>Edit / reset PIN</button> <button class="small" onclick="delUser(${CH.js(u.username)})">Delete</button></td></tr>`).join('')}</table></div>`
+      : '<div class="empty">No staff accounts yet.</div>'}</div>
+    <div id="userEd"></div>
+    <div class="panel pad muted">Each nurse signs in with their own PIN, so every acknowledgement and resolution shows a real name in the audit log and analytics.
+      On a shared nurse-station screen (signed in with <code>CAREHUB_TOKEN</code>), staff confirm with name + PIN when they respond to an alert. 5 wrong PINs lock that account for 5 minutes. Roles: ${Object.entries(ROLE_HELP).map(([k, v]) => `<b>${k}</b> – ${v}`).join('; ')}.</div>`;
+  A.floors = floors; A.roles = roles;
+}
+function editUser(u) {
+  const isNew = !u; u = u || { role: 'nurse', active: 1 };
+  document.getElementById('userEd').innerHTML = `<div class="panel"><h2>${isNew ? 'New staff member' : 'Edit ' + CH.esc(u.name)}</h2><div class="pad form">
+    <div><label>Full name *</label><input id="u_name" value="${CH.esc(u.name || '')}"></div>
+    <div><label>Username *</label><input id="u_user" value="${CH.esc(u.username || '')}" ${isNew ? '' : 'disabled'} placeholder="e.g. priya"></div>
+    <div><label>Role</label><select id="u_role">${A.roles.map(r => `<option ${r === u.role ? 'selected' : ''}>${r}</option>`).join('')}</select></div>
+    <div><label>Floor (optional)</label><select id="u_floor"><option value="">all floors</option>${A.floors.map(f => `<option ${String(u.floor) === f ? 'selected' : ''}>${CH.esc(f)}</option>`).join('')}</select></div>
+    <div><label>Phone</label><input id="u_phone" value="${CH.esc(u.phone || '')}" placeholder="+91…"></div>
+    <div><label>${isNew ? 'PIN / password *' : 'New PIN (blank = keep)'}</label><input id="u_pin" type="password" autocomplete="new-password"></div>
+    <div><label>Status</label><select id="u_active"><option value="1" ${u.active ? 'selected' : ''}>active</option><option value="0" ${u.active ? '' : 'selected'}>disabled</option></select></div>
+    <div class="wide row"><button class="primary" onclick="saveUser()">Save</button><button onclick="document.getElementById('userEd').innerHTML=''">Cancel</button></div></div></div>`;
+  document.getElementById('userEd').scrollIntoView({ behavior: 'smooth' });
+}
+async function saveUser() {
+  const uname = val('u_user').toLowerCase();
+  if (!uname) return CH.toast('Username is required', true);
+  const body = { name: val('u_name'), role: val('u_role'), floor: val('u_floor'), phone: val('u_phone'), active: val('u_active') === '1' };
+  if (val('u_pin')) body.pin = document.getElementById('u_pin').value;
+  if (await save('/api/admin/users/' + encodeURIComponent(uname), body, 'PUT', 'Staff member saved') && CH.me && CH.me.kind === 'setup')
+    CH.toast('First account created – sign in with it now', false, 8000), setTimeout(() => location.href = '/login?next=/admin', 1800);
+}
+async function delUser(u) { if (confirm('Delete account ' + u + '? Their past actions stay in the audit log. (Prefer "disabled" for leavers.)')) await save('/api/admin/users/' + encodeURIComponent(u), undefined, 'DELETE', 'Deleted'); }
+
+// ---------------------------------------------------------------- rooms
+function rRooms() {
+  const rooms = A.cfg.rooms || [];
+  B().innerHTML = `<div class="panel"><h2>Rooms & residents <span class="muted">(${rooms.length})</span>
+    <span style="margin-left:auto" class="row"><input id="rq" placeholder="Search…" oninput="filterRooms()" style="width:180px"><a class="btn" href="/labels" title="Printable QR labels for room checks">🖨 Door labels</a><button onclick="genRooms()" title="Create many rooms at once, e.g. 101–120">⚡ Generate rooms</button><button class="primary" onclick="editRoom()">+ Add room</button></span></h2>
+    ${A.cfg.server?.esp32_auto_rooms === false ? '' : '<div class="muted" style="padding:0 16px 8px">New ESP32 sensors create their room automatically from the room number entered on the sensor (turn off in Facility → Server).</div>'}
+    <div class="tbl-wrap"><table id="rt"><tr><th>Room</th><th>Floor</th><th>Resident</th><th>Age</th><th>Conditions</th><th>Data source</th><th>Overrides</th><th></th></tr>
+    ${rooms.map(r => `<tr data-q="${CH.esc((r.id + ' ' + (r.resident?.name || '') + ' ' + (r.resident?.conditions || []).join(' ')).toLowerCase())}">
+      <td><b>${CH.esc(r.id)}</b></td><td>${CH.esc(r.floor)}</td><td>${r.resident?.vacant ? '<span class="badge b-off">empty room</span>' : CH.esc(r.resident?.name)}</td><td>${CH.esc(r.resident?.age || '')}</td>
+      <td>${CH.esc((r.resident?.conditions || []).join(', '))}</td>
+      <td><span class="badge b-info">${CH.esc(r.source || A.cfg.defaults?.source || 'simulate')}</span> <span class="muted">${CH.esc((r.source || A.cfg.defaults?.source) === 'ruview' ? (r.ruview_url || '') : (r.source === 'esp32' ? ((r.esp32?.nodes || []).join(', ') || 'any sensor for this room') : ''))}</span></td>
+      <td>${Object.keys(r.thresholds || {}).length || ''}</td>
+      <td style="white-space:nowrap">${r.resident?.vacant
+        ? `<button class="small primary" onclick="moveIn(${CH.js(r.id)})" title="A new resident moves into this room">🏠 Move in</button>`
+        : `<button class="small" onclick="moveOut(${CH.js(r.id)}, ${CH.js(r.resident?.name || '')})" title="The resident leaves this room – archive their records and start fresh">🚪 Move out</button>`}
+        <button class="small" onclick="editRoom(${CH.js(r.id)})">Edit</button> <button class="small" onclick="delRoom(${CH.js(r.id)})">Delete</button></td></tr>`).join('')}
+    </table></div></div><div id="editor"></div>`;
+}
+function genRooms() {
+  document.getElementById('editor').innerHTML = `<div class="panel"><h2>Generate rooms</h2><div class="pad">
+    <p class="muted" style="margin-top:0">Creates every room number in the range that doesn't exist yet. Floors are guessed from the number (101 → floor 1, 215 → floor 2) unless you set one. Add residents afterwards with <b>Edit</b>.</p>
+    <div class="row" style="flex-wrap:wrap;gap:12px;align-items:flex-end">
+      <div><label>Prefix (optional)</label><input id="g_pre" placeholder="e.g. A-" style="width:90px"></div>
+      <div><label>From</label><input id="g_from" type="number" value="101" style="width:90px"></div>
+      <div><label>To</label><input id="g_to" type="number" value="110" style="width:90px"></div>
+      <div><label>Floor (optional)</label><input id="g_floor" placeholder="auto" style="width:80px"></div>
+      <div><label>Data source</label><select id="g_src"><option value="esp32">ESP32 Room Node</option><option value="ruview">RuView server</option><option value="push">HTTP push</option><option value="simulate">Simulator (demo)</option></select></div>
+      <button class="primary" onclick="doGen()">Create rooms</button><button onclick="document.getElementById('editor').innerHTML=''">Cancel</button></div></div></div>`;
+  document.getElementById('editor').scrollIntoView({ behavior: 'smooth' });
+}
+async function doGen() {
+  const from = Number(val('g_from')), to = Number(val('g_to'));
+  if (!(to >= from)) return CH.toast('"To" must be at least "From"', true);
+  if (to - from >= 30 && !confirm(`Create up to ${to - from + 1} rooms?`)) return;
+  try {
+    const r = await api('/api/admin/rooms/generate', { method: 'POST', body: { prefix: val('g_pre'), start: from, end: to, floor: val('g_floor'), source: val('g_src') } });
+    CH.toast(`✓ ${r.created.length} rooms created` + (r.skipped.length ? `, ${r.skipped.length} already existed` : ''));
+    await load(); await render();
+  } catch (e) { CH.toast('✗ ' + e.message, true); }
+}
+// change of resident: records belong to the person, not the room
+function moveOut(rid, name) {
+  document.getElementById('editor').innerHTML = `<div class="panel"><h2>🚪 ${CH.esc(name || 'Resident')} leaves room ${CH.esc(rid)}</h2><div class="pad">
+    <p style="margin-top:0">This will:</p>
+    <ol style="margin-top:0;line-height:1.6">
+      <li>save an <b>archive</b> of everything CareHub holds about ${CH.esc(name || 'this resident')} (health records as FHIR, alerts, notes, room checks, sleep, family messages) for the care file,</li>
+      <li>close their open alerts and <b>remove their family's portal access</b>,</li>
+      <li>mark the room <b>empty</b> – no alerts while empty – and start fresh for the next resident. Their records no longer show in reports, charts or exports of this room (they stay in the archive and backups).</li></ol>
+    <label>Reason</label><select id="mo_reason">${[['moved', 'Moved out'], ['hospital', 'Long hospital stay'], ['deceased', 'Passed away'], ['other', 'Other']].map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}</select>
+    <div class="row" style="margin-top:12px"><button class="primary" onclick="doMoveOut(${CH.js(rid)})">Archive and empty the room</button><button onclick="document.getElementById('editor').innerHTML=''">Cancel</button></div>
+    </div></div>`;
+  document.getElementById('editor').scrollIntoView({ behavior: 'smooth' });
+}
+async function doMoveOut(rid) {
+  try {
+    const r = await api(`/api/admin/rooms/${encodeURIComponent(rid)}/move-out`, { method: 'POST', body: { reason: val('mo_reason') } });
+    CH.toast(`✓ Room ${rid} is empty. Archive saved${r.alerts_closed ? `, ${r.alerts_closed} alert(s) closed` : ''}${r.family_access_removed ? `, family access removed (${r.family_access_removed})` : ''}.`, false, 9000);
+    await load(); await render();
+    dlArchive(r.archive);
+  } catch (e) { CH.toast('✗ ' + e.message, true); }
+}
+function moveIn(rid) {
+  document.getElementById('editor').innerHTML = `<div class="panel"><h2>🏠 New resident for room ${CH.esc(rid)}</h2><div class="pad">
+    <div class="row" style="align-items:flex-end;flex-wrap:wrap;gap:10px">
+      <div><label>Full name</label><input id="mi_name" style="width:220px"></div>
+      <div><label>Age</label><input id="mi_age" type="number" style="width:80px"></div>
+      <div style="flex:1"><label>Conditions (comma separated)</label><input id="mi_cond" style="width:100%" placeholder="e.g. diabetes, dementia"></div></div>
+    <label style="margin-top:8px">Care notes</label><textarea id="mi_notes" rows="2" style="width:100%"></textarea>
+    <p class="muted">Their records start today. Alert limits are the home's defaults – adjust them under Edit if needed. Invite their family from the room on the live monitor.</p>
+    <div class="row"><button class="primary" onclick="doMoveIn(${CH.js(rid)})">Move in</button><button onclick="document.getElementById('editor').innerHTML=''">Cancel</button></div></div></div>`;
+  document.getElementById('editor').scrollIntoView({ behavior: 'smooth' });
+  document.getElementById('mi_name').focus();
+}
+async function doMoveIn(rid) {
+  const resident = { name: val('mi_name'), age: val('mi_age') ? Number(val('mi_age')) : undefined,
+    conditions: val('mi_cond').split(',').map(s => s.trim()).filter(Boolean), notes: val('mi_notes') || undefined };
+  if (!resident.name) return CH.toast('Enter the new resident\'s name', true);
+  await save(`/api/admin/rooms/${encodeURIComponent(rid)}/move-in`, { resident }, 'POST', `Welcome – ${resident.name} moved into room ${rid}`);
+}
+async function dlArchive(name) {
+  const r = await fetch('/api/admin/archives/' + encodeURIComponent(name), { credentials: 'same-origin' });
+  if (!r.ok) return CH.toast('Archive download failed', true);
+  const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(await r.blob()), download: name });
+  document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+}
+function photoImg(id) {
+  const v = (A.live && A.live[id]) || Date.now();
+  return `<img class="avatar" src="${CH.photoUrl(id, v)}" width="72" height="72" style="width:72px;height:72px" onerror="this.replaceWith(Object.assign(document.createElement('span'),{className:'muted',textContent:'no photo yet'}))">`;
+}
+async function uploadPhoto(id, input) {
+  const f = input.files && input.files[0]; if (!f) return;
+  try {
+    const jpeg = await CH.resizePhoto(f);
+    const r = await api(`/api/rooms/${encodeURIComponent(id)}/photo`, { method: 'PUT', body: { jpeg } });
+    A.live = Object.assign(A.live || {}, { [id]: r.version });
+    document.getElementById('photoBox').innerHTML = photoImg(id); CH.toast('✓ Photo saved');
+  } catch (e) { CH.toast('✗ ' + e.message, true); }
+  input.value = '';
+}
+async function removePhoto(id) {
+  if (!confirm('Remove this resident\'s photo?')) return;
+  try { await api(`/api/rooms/${encodeURIComponent(id)}/photo`, { method: 'DELETE' }); document.getElementById('photoBox').innerHTML = '<span class="muted">no photo</span>'; CH.toast('Photo removed'); }
+  catch (e) { CH.toast(e.message, true); }
+}
+function filterRooms() { const q = val('rq').toLowerCase(); document.querySelectorAll('#rt tr[data-q]').forEach(tr => tr.style.display = tr.dataset.q.includes(q) ? '' : 'none'); }
+function editRoom(id) {
+  const r = (A.cfg.rooms || []).find(x => x.id === id) || { id: '', floor: Object.keys(A.cfg.floors || { 1: 1 })[0], resident: {}, source: A.cfg.defaults?.source || 'simulate' };
+  const res = r.resident || {}, d = A.cfg.defaults?.thresholds || {}, o = r.thresholds || {};
+  const src = r.source || A.cfg.defaults?.source || 'simulate';
+  document.getElementById('editor').innerHTML = `<div class="panel"><h2>${id ? 'Edit room ' + CH.esc(id) : 'New room'}</h2><div class="pad">
+    <div class="form">
+      <div><label>Room number *</label><input id="f_id" value="${CH.esc(r.id)}"></div>
+      <div><label>Floor / wing</label><input id="f_floor" value="${CH.esc(r.floor)}" list="floors"><datalist id="floors">${Object.keys(A.cfg.floors || {}).map(f => `<option value="${CH.esc(f)}">`).join('')}</datalist></div>
+      <div><label>Resident name *</label><input id="f_name" value="${CH.esc(res.name || '')}"></div>
+      <div><label>Age</label><input id="f_age" type="number" value="${CH.esc(res.age || '')}"></div>
+      <div class="wide"><label>Medical conditions (comma separated)</label><input id="f_cond" value="${CH.esc((res.conditions || []).join(', '))}"></div>
+      ${id ? `<div class="wide"><label>Photo – helps new and agency staff recognise the resident (staff only, never shown to families)</label>
+        <div class="row" style="align-items:center;gap:12px"><span id="photoBox">${r.resident?.vacant ? '' : photoImg(id)}</span>
+          <label class="btn small" style="margin:0;cursor:pointer;color:var(--ink);font-weight:550">📷 Take or choose photo
+            <input type="file" accept="image/*" capture="environment" style="display:none" onchange="uploadPhoto(${CH.js(id)}, this)"></label>
+          <button class="small" onclick="removePhoto(${CH.js(id)})">Remove</button>
+          <span class="muted" style="font-size:12px">Ask the resident (or family) first. Resized to a small square on this device.</span></div></div>` : ''}
+      <div class="wide"><label>Care notes shown to nurses</label><textarea id="f_notes" rows="2">${CH.esc(res.notes || '')}</textarea></div>
+      <div><label title="Pressure-sore prevention: alert when the resident has not changed position for this long">Needs turning every…</label>
+        <select id="f_repo">${[[0, 'not needed'], [120, '2 hours'], [180, '3 hours'], [240, '4 hours'], [360, '6 hours']].map(([v, l]) => `<option value="${v}" ${Number(o.reposition_minutes || 0) === v ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
+      <div><label title="Falls prevention: alert staff when this resident wakes and starts getting up at night">High falls risk</label>
+        <select id="f_bedexit"><option value="0">no extra alert</option><option value="1" ${o.bed_exit_alert ? 'selected' : ''}>alert when getting up at night</option></select></div>
+      <div class="wide"><label>Family / emergency contact</label><input id="f_family" value="${CH.esc(res.family_contact || '')}" placeholder="Name, relation, phone"></div>
+      <div><label>Data source</label><select id="f_src" onchange="srcFields()">${Object.entries(SOURCES).map(([k, l]) => `<option value="${k}" ${k === src ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
+      <div id="sf_ruview"><label>RuView server URL</label><input id="f_url" value="${CH.esc(r.ruview_url || '')}" placeholder="http://192.168.10.101:3000"></div>
+      <div id="sf_esp32"><label>ESP32 sensor names</label><input id="f_nodes" value="${CH.esc((r.esp32?.nodes || []).join(', '))}" placeholder="blank = any sensor set to this room"></div>
+      <div id="sf_mqtt"><label>MQTT device id</label><input id="f_mqtt" value="${CH.esc(r.mqtt?.device || '')}" placeholder="room${CH.esc(r.id)}"></div>
+      <div id="sf_push" class="wide help">Devices POST JSON to <code>/api/ingest/${CH.esc(r.id || '&lt;room&gt;')}</code> – see README.</div>
+    </div>
+    <h3 style="font-size:13px;margin:18px 0 8px">Personal alert thresholds <span class="muted" style="font-weight:400">– leave blank to use the facility default (shown greyed)</span></h3>
+    <div class="thr">${Object.keys(d).filter(k => !['reposition_minutes', 'bed_exit_alert'].includes(k)).map(k => `<div><label title="${k}">${THR_HELP[k] || k}</label><input id="t_${k}" type="number" step="any" value="${o[k] ?? ''}" placeholder="${d[k]}"></div>`).join('')}</div>
+    <div class="row" style="margin-top:16px"><button class="primary" onclick="saveRoom(${CH.js(r.id)})">Save room</button><button onclick="document.getElementById('editor').innerHTML=''">Cancel</button></div>
+  </div></div>`;
+  srcFields();
+  document.getElementById('editor').scrollIntoView({ behavior: 'smooth' });
+}
+function srcFields() { const s = val('f_src'); ['ruview', 'esp32', 'mqtt', 'push'].forEach(k => document.getElementById('sf_' + k).style.display = s === k ? '' : 'none'); }
+async function saveRoom(orig) {
+  const thr = {};
+  Object.keys(A.cfg.defaults?.thresholds || {}).forEach(k => { const v = val('t_' + k); if (v !== '') thr[k] = Number(v); });
+  if (Number(val('f_repo'))) thr.reposition_minutes = Number(val('f_repo'));
+  if (val('f_bedexit') === '1') thr.bed_exit_alert = 1;
+  const room = { id: val('f_id'), floor: val('f_floor') || '1', source: val('f_src'),
+    resident: { name: val('f_name'), age: val('f_age') ? Number(val('f_age')) : undefined, conditions: val('f_cond').split(',').map(s => s.trim()).filter(Boolean),
+      notes: val('f_notes') || undefined, family_contact: val('f_family') || undefined } };
+  if (val('f_url')) room.ruview_url = val('f_url');
+  if (val('f_nodes')) room.esp32 = { nodes: val('f_nodes').split(',').map(s => s.trim()).filter(Boolean) };
+  if (val('f_mqtt')) room.mqtt = { device: val('f_mqtt') };
+  if (Object.keys(thr).length) room.thresholds = thr;
+  if (orig) room.original_id = orig;
+  if (room.floor && !(A.cfg.floors || {})[room.floor]) CH.toast(`Note: floor ${room.floor} has no nurse contact yet – set it under Facility & floors`);
+  await save('/api/admin/rooms', room, 'POST', 'Room saved');
+}
+async function delRoom(id) { if (confirm(`Delete room ${id}? Its history stays in the database.`)) await save('/api/admin/rooms/' + encodeURIComponent(id), undefined, 'DELETE', 'Room deleted'); }
+
+// ---------------------------------------------------------------- devices
+async function rDevices() {
+  const d = await api('/api/admin/devices');
+  const rooms = A.cfg.rooms || [];
+  B().innerHTML = `<div class="panel"><h2>ESP32 sensors on the WiFi network <span class="muted">(listening on UDP ${d.udp_port})</span><button style="margin-left:auto" class="small" onclick="rDevices()">Refresh</button></h2>
+    ${d.devices.length ? `<div class="tbl-wrap"><table><tr><th>Sensor</th><th>Status</th><th>Mode</th><th>Announced room</th><th>Assigned to</th><th>Rate</th><th>RSSI</th><th>IP / MAC</th><th>Calibration</th><th>Node</th><th></th></tr>
+    ${d.devices.map(x => `<tr><td><b>${CH.esc(x.node)}</b><div class="muted">fw ${CH.esc(x.fw)}</div></td>
+      <td>${x.online ? '<span class="badge b-ok">online</span>' : `<span class="badge b-off">seen ${CH.dur(x.last_seen_secs)} ago</span>`}</td>
+      <td><span class="badge ${x.mode === 'csi' ? 'b-info' : 'b-warn'}">${x.mode === 'csi' ? 'CSI (vitals)' : 'RSSI only'}</span></td>
+      <td>${CH.esc(x.room || '–')}</td>
+      <td><select onchange="assign(${CH.js(x.node)}, this.value)"><option value="">— not assigned —</option>${rooms.map(r => `<option value="${CH.esc(r.id)}" ${x.assigned_room === r.id ? 'selected' : ''}>${CH.esc(r.id)} · ${CH.esc(r.resident?.name)}</option>`).join('')}</select></td>
+      <td class="num">${x.fps} fps${x.fps && x.fps < 8 ? ' <span class="badge b-warn">low</span>' : ''}</td><td class="num">${x.rssi ?? '–'} dBm</td>
+      <td class="muted">${CH.esc(x.ip)}<br>${CH.esc(x.mac)}</td>
+      <td>${x.assigned_room ? `${x.calibrated ? '<span class="badge b-ok">done</span> ' : ''}${d.calibrating.includes(x.assigned_room) ? '<span class="badge b-warn">calibrating…</span>' : `<button class="small" onclick="calibrate(${CH.js(x.assigned_room)})">Calibrate empty room</button>`}` : ''}</td>
+      <td>${nodeExtras(x)}</td>
+      <td style="white-space:nowrap"><button class="small" onclick="nodeCmd(${CH.js(x.node)},'identify')" title="Blink the node's LED">Identify</button> <button class="small" onclick="nodeCmd(${CH.js(x.node)},'reboot')">Reboot</button></td></tr>`).join('')}</table></div>`
+    : `<div class="empty">No sensors heard yet. Flash <code>firmware/carehub_node</code> (Room Node 2.0) onto an ESP32, join its <b>CareHub-Setup</b> hotspot, choose your WiFi and room.<br>No hardware? Run <code>python3 tools/esp32_emulator.py --rooms 101</code>.</div>`}
+    </div>
+    <div class="panel pad"><b>Tips</b><ul class="muted" style="margin:6px 0 0 18px;padding:0">
+      <li>Set the CareHub server IP on each sensor, or leave it blank: sensors broadcast and CareHub picks them up on the same network/VLAN.</li>
+      <li>Rate should be 15–25 fps. Low rates mean a busy/distant router; vitals need ≥ 10 fps, heart rate ≥ 15 fps.</li>
+      <li><b>Calibrate</b> with the room empty (door closed, 60 s). Without it, CareHub can't tell "empty" from "lying very still", so night-time out-of-room alerts are less reliable.</li>
+      <li>RSSI-only boards (e.g. ESP32-C6 on this firmware) give presence and movement but no breathing/heart rate.</li></ul></div>`;
+}
+function nodeExtras(x) {
+  const st = x.stat || {}, parts = [];
+  if (st.feat) parts.push(st.feat.trim().split(/\s+/).map(f => `<span class="badge b-info">${CH.esc(f)}</span>`).join(' '));
+  if (x.radar === 'live') parts.push('<span class="badge b-ok">radar live</span>');
+  if (x.radar === 'fault') parts.push('<span class="badge b-crit">radar: no data</span>');
+  if (x.calling) parts.push('<span class="badge b-crit">CALLING</span>');
+  if (x.button_presses != null) parts.push(`<span class="muted">button ${x.button_presses}×</span>`);
+  if (st.up != null) parts.push(`<span class="muted">up ${CH.dur(st.up)} · ${Math.round((st.heap || 0) / 1024)} kB free</span>`);
+  return parts.join('<br>') || '<span class="muted">v1 firmware</span>';
+}
+async function nodeCmd(node, cmd) {
+  if (cmd === 'reboot' && !confirm(`Reboot ${node}? It is offline for ~20 s.`)) return;
+  try { await api(`/api/admin/devices/${encodeURIComponent(node)}/cmd`, { method: 'POST', body: { cmd } }); CH.toast(`${cmd} sent to ${node}`); }
+  catch (e) { CH.toast(e.message, true); }
+}
+async function assign(node, room) { await save('/api/admin/devices/assign', { node, room }, 'POST', room ? `Sensor ${node} → room ${room}` : 'Sensor unassigned'); }
+async function calibrate(room) {
+  if (!confirm(`Make sure room ${room} is EMPTY (resident out, door closed) for the next 60 seconds. Start?`)) return;
+  await save(`/api/admin/rooms/${encodeURIComponent(room)}/calibrate`, { secs: 60 }, 'POST', 'Calibrating for 60 s…');
+  setTimeout(() => A.tab === 'devices' && rDevices(), 62000);
+}
+
+// ---------------------------------------------------------------- contacts
+// ---------------------------------------------------------------- integrations (nurse-call, PA, lights, HA)
+const INT_PRESETS = {
+  light: { name: 'corridor-light-1', mode: 'light', severities: ['critical'], floors: ['1'], method: 'GET', off_when: 'ack',
+    url: 'http://192.168.1.50/relay/0?turn=on', url_off: 'http://192.168.1.50/relay/0?turn=off',
+    _help: 'Dome light / buzzer on a Shelly relay (Tasmota: http://IP/cm?cmnd=Power%20On / Power%20Off). On while a matching alert is unanswered, off when staff acknowledge.' },
+  ha: { name: 'home-assistant', mode: 'events', events: ['open', 'escalate', 'reminder', 'ack', 'resolve'], method: 'POST',
+    url: 'http://homeassistant.local:8123/api/webhook/carehub-alerts',
+    _help: 'Home Assistant automation with a Webhook trigger (id carehub-alerts). The JSON has event, room, floor, resident, severity, message… – use it for speakers, lights, phones.' },
+  pa: { name: 'pa-announcement', mode: 'events', events: ['open', 'reminder'], severities: ['critical'], method: 'POST', content_type: 'text/plain',
+    url: 'http://192.168.1.60:8080/say', body: 'Attention please. Emergency in room {room}, {label}. Staff to room {room}.',
+    _help: 'Text-to-speech / PA gateway that accepts the text to announce in the request body (adapt URL and body to your device).' },
+  pager: { name: 'nurse-call-gateway', mode: 'events', events: ['open', 'escalate', 'reminder', 'ack', 'resolve'], method: 'POST',
+    url: 'https://nursecall.local/api/carehub', sign_env: 'CAREHUB_HOOK_SECRET',
+    _help: 'Your nurse-call / pager gateway or any HTTPS service. Signed: header X-CareHub-Signature = sha256 HMAC of "<X-CareHub-Timestamp>.<body>" with the secret in CAREHUB_HOOK_SECRET.' },
+};
+function rInt() {
+  const list = A.cfg.integrations || [];
+  B().innerHTML = `<div class="panel"><h2>Nurse-call, PA, lights & Home Assistant <span class="muted">(${list.length})</span></h2><div class="pad">
+    <p class="muted" style="margin-top:0">CareHub calls these when alerts open, escalate, repeat, are acknowledged or resolved. <b>Light</b> mode switches a corridor
+      dome light / buzzer on while an alert is unanswered and off again. Secrets: write <code>env:NAME</code> and put the value in <code>.env</code>, never here.
+      Incoming calls from other systems: <code>POST /api/call {"room":"101"}</code> (cancel with <code>"cancel":true</code>) using <code>CAREHUB_INGEST_TOKEN</code>.</p>
+    <div class="row" style="flex-wrap:wrap;gap:6px;margin-bottom:10px">Add: ${Object.entries({ light: '💡 Corridor light (relay)', ha: '🏠 Home Assistant', pa: '📢 PA / text-to-speech', pager: '📟 Nurse-call / pager gateway' })
+      .map(([k, l]) => `<button class="small" onclick="addInt('${k}')">${l}</button>`).join('')}<button class="small" onclick="addInt()">+ Blank</button></div>
+    <div id="ints">${list.map((it, i) => intHtml(it, i)).join('') || '<div class="empty">No integrations yet.</div>'}</div>
+    ${list.length ? '<button class="primary" onclick="saveInts()">Save integrations</button>' : ''}</div></div>`;
+}
+function intHtml(it, i) {
+  const chk = (cls, vals, opts) => opts.map(o => `<label style="display:inline-flex;gap:4px;margin-right:10px;font-weight:500;color:var(--ink)"><input type="checkbox" class="${cls}" value="${o}" ${(vals || []).includes(o) ? 'checked' : ''}>${o}</label>`).join('');
+  const kinds = Object.keys(A.kinds || {});
+  return `<div class="panel intb" data-i="${i}" style="padding:12px;margin-bottom:10px;background:var(--panel-2)">
+    ${it._help ? `<div class="muted" style="margin-bottom:8px">ℹ ${CH.esc(it._help)}</div>` : ''}
+    <div class="row" style="flex-wrap:wrap;gap:10px;align-items:flex-end">
+      <div><label>Name</label><input class="i_name" value="${CH.esc(it.name || '')}" style="width:170px"></div>
+      <div><label>Mode</label><select class="i_mode" onchange="this.closest('.intb').querySelectorAll('.lightonly').forEach(e=>e.style.display=this.value==='light'?'':'none');this.closest('.intb').querySelectorAll('.evonly').forEach(e=>e.style.display=this.value==='events'?'':'none')">
+        <option value="events" ${it.mode !== 'light' ? 'selected' : ''}>events (message per alert event)</option><option value="light" ${it.mode === 'light' ? 'selected' : ''}>light (on/off while unanswered)</option></select></div>
+      <div><label>Method</label><select class="i_method">${['POST', 'GET', 'PUT'].map(m => `<option ${String(it.method || 'POST').toUpperCase() === m ? 'selected' : ''}>${m}</option>`).join('')}</select></div>
+      <div><label>Enabled</label><select class="i_en"><option value="1" ${it.enabled === false ? '' : 'selected'}>yes</option><option value="0" ${it.enabled === false ? 'selected' : ''}>no</option></select></div>
+      <div style="margin-left:auto" class="row"><button class="small" onclick="testInt(${i},'${it.mode === 'light' ? 'on' : 'open'}')">▶ Test${it.mode === 'light' ? ' on' : ''}</button>
+        <button class="small lightonly" style="${it.mode === 'light' ? '' : 'display:none'}" onclick="testInt(${i},'off')">▶ Test off</button>
+        <button class="small" onclick="delInt(${i})">✕ Remove</button></div></div>
+    <label>URL ${it.mode === 'light' ? '(switch ON)' : ''} <span class="muted">– placeholders {room} {floor} {resident} {label} {severity} {message} {event} {alert_id} {level} {by} {time}</span></label>
+    <input class="i_url" value="${CH.esc(it.url || '')}" style="width:100%">
+    <div class="lightonly" style="${it.mode === 'light' ? '' : 'display:none'}"><label>URL to switch OFF</label><input class="i_urloff" value="${CH.esc(it.url_off || '')}" style="width:100%">
+      <label>Switch off when</label><select class="i_offwhen"><option value="ack" ${it.off_when !== 'resolve' ? 'selected' : ''}>staff acknowledge (help is coming)</option><option value="resolve" ${it.off_when === 'resolve' ? 'selected' : ''}>the alert is resolved</option></select></div>
+    <div class="evonly" style="${it.mode === 'light' ? 'display:none' : ''}"><label>Send on</label>${chk('i_ev', it.events || ['open', 'escalate', 'reminder'], ['open', 'escalate', 'reminder', 'ack', 'resolve'])}</div>
+    <label>Only for severity <span class="muted">(none ticked = all)</span></label>${chk('i_sev', it.severities, ['critical', 'warning', 'info'])}
+    <div class="row" style="gap:10px;flex-wrap:wrap"><div><label>Only floors <span class="muted">(comma list, empty = all)</span></label><input class="i_floors" value="${CH.esc((it.floors || []).join(', '))}" style="width:160px"></div>
+      <div style="flex:1"><label>Only alert types <span class="muted">(empty = all)</span></label><select class="i_kinds" multiple size="3" style="width:100%">${kinds.map(k => `<option value="${k}" ${(it.kinds || []).includes(k) ? 'selected' : ''}>${CH.esc(A.kinds[k].label)}</option>`).join('')}</select></div></div>
+    <details ${it.body || it.headers || it.sign_env || it.content_type ? 'open' : ''}><summary class="muted" style="cursor:pointer;margin-top:8px">Body, headers, signing</summary>
+      <label>Body template <span class="muted">(empty = standard JSON with all fields)</span></label><textarea class="i_body" rows="2" style="width:100%">${CH.esc(it.body || '')}</textarea>
+      <div class="row" style="gap:10px;flex-wrap:wrap"><div><label>Content type</label><input class="i_ctype" value="${CH.esc(it.content_type || '')}" placeholder="application/json"></div>
+        <div><label>Sign with secret from env</label><input class="i_sign" value="${CH.esc(it.sign_env || '')}" placeholder="CAREHUB_HOOK_SECRET"></div></div>
+      <label>Headers <span class="muted">(one per line, Name: value – use env:NAME for tokens)</span></label>
+      <textarea class="i_headers" rows="2" style="width:100%" placeholder="Authorization: env:HA_TOKEN">${CH.esc(Object.entries(it.headers || {}).map(([k, v]) => k + ': ' + v).join('\n'))}</textarea></details></div>`;
+}
+function readInts() {
+  return [...document.querySelectorAll('.intb')].map(el => {
+    const g = c => el.querySelector('.' + c), vals = c => [...el.querySelectorAll('.' + c + ':checked')].map(x => x.value);
+    const it = { name: g('i_name').value.trim(), enabled: g('i_en').value === '1', mode: g('i_mode').value, method: g('i_method').value, url: g('i_url').value.trim() };
+    if (it.mode === 'light') { it.url_off = g('i_urloff').value.trim(); it.off_when = g('i_offwhen').value; } else it.events = vals('i_ev');
+    const sev = vals('i_sev'); if (sev.length) it.severities = sev;
+    const fl = g('i_floors').value.split(',').map(s => s.trim()).filter(Boolean); if (fl.length) it.floors = fl;
+    const kd = [...g('i_kinds').selectedOptions].map(o => o.value); if (kd.length) it.kinds = kd;
+    if (g('i_body').value.trim()) it.body = g('i_body').value;
+    if (g('i_ctype').value.trim()) it.content_type = g('i_ctype').value.trim();
+    if (g('i_sign').value.trim()) it.sign_env = g('i_sign').value.trim();
+    const h = {}; g('i_headers').value.split('\n').forEach(l => { const i = l.indexOf(':'); if (i > 0) h[l.slice(0, i).trim()] = l.slice(i + 1).trim(); });
+    if (Object.keys(h).length) it.headers = h;
+    return it;
+  });
+}
+function addInt(k) {
+  const cur = document.querySelector('.intb') ? readInts() : (A.cfg.integrations || []);
+  const p = k ? JSON.parse(JSON.stringify(INT_PRESETS[k])) : { name: 'integration-' + (cur.length + 1), mode: 'events', method: 'POST', url: 'https://' };
+  while (cur.some(x => x.name === p.name)) p.name += '-2';
+  A.cfg.integrations = [...cur, p]; rInt();
+}
+function delInt(i) { const cur = readInts(); cur.splice(i, 1); A.cfg.integrations = cur; rInt(); }
+async function saveInts() { await save('/api/admin/section/integrations', readInts(), 'PUT', 'Integrations saved'); }
+async function testInt(i, ev) {
+  try { const r = await api('/api/admin/integrations/test', { method: 'POST', body: { integration: readInts()[i], event: ev } });
+    CH.toast((r.ok ? '✓ ' : '✗ ') + r.detail + ' – ' + r.request, !r.ok, 10000); }
+  catch (e) { CH.toast('✗ ' + e.message, true, 10000); }
+}
+
+async function rContacts() {
+  const ch = await api('/api/admin/channels');
+  const c = A.cfg.contacts || {};
+  B().innerHTML = `<div class="panel"><h2>Staff contacts <span style="margin-left:auto">${Object.entries(ch).map(([k, v]) => `<span class="badge ${v ? 'b-ok' : 'b-off'}">${k} ${v ? '✓' : 'not set up'}</span>`).join(' ')}</span></h2>
+    <table><tr><th>Key</th><th>Name / role</th><th>Telegram chat id</th><th>Phone (SMS/voice, +country)</th><th>Email</th><th>Test</th><th></th></tr>
+    ${Object.entries(c).map(([k, v]) => `<tr><td><code>${CH.esc(k)}</code></td>
+      <td><input id="c_${k}_name" value="${CH.esc(v.name || '')}"></td><td><input id="c_${k}_telegram_chat_id" value="${CH.esc(v.telegram_chat_id || '')}" style="width:130px"></td>
+      <td><input id="c_${k}_phone" value="${CH.esc(v.phone || '')}" style="width:150px"></td><td><input id="c_${k}_email" value="${CH.esc(v.email || '')}"></td>
+      <td style="white-space:nowrap">${['telegram', 'sms', 'voice', 'email'].map(x => `<button class="small" ${ch[x] ? '' : 'disabled'} onclick="testN('${k}','${x}')">${x}</button>`).join(' ')}</td>
+      <td style="white-space:nowrap"><button class="small primary" onclick="saveC('${k}')">Save</button> <button class="small" onclick="delC('${k}')">✕</button></td></tr>`).join('')}</table>
+    <div class="pad row"><input id="nc_key" placeholder="new key e.g. night_nurse"><input id="nc_name" placeholder="Name / role"><button onclick="addC()">+ Add contact</button></div></div>
+    <div class="panel pad muted">Channels are switched on with environment variables on the CareHub server (see README → Notifications): <code>TELEGRAM_BOT_TOKEN</code>, <code>TWILIO_ACCOUNT_SID / TWILIO_AUTH_TOKEN / TWILIO_FROM</code>, <code>SMTP_HOST …</code>, <code>ALERT_WEBHOOK_URL</code>. Secrets are never stored in the config file.</div>`;
+}
+async function saveC(k) { const b = {}; ['name', 'telegram_chat_id', 'phone', 'email'].forEach(f => b[f] = val(`c_${k}_${f}`)); await save('/api/admin/contacts/' + k, b, 'PUT', 'Contact saved'); }
+async function delC(k) { if (confirm('Delete contact ' + k + '? Remove it from escalation and floors too.')) await save('/api/admin/contacts/' + k, undefined, 'DELETE', 'Contact deleted'); }
+async function addC() { const k = val('nc_key').replace(/[^A-Za-z0-9_\-]/g, '_'); if (!k) return; await save('/api/admin/contacts/' + k, { name: val('nc_name') }, 'PUT', 'Contact added'); }
+async function testN(k, ch) { try { const r = await api('/api/admin/test-notify', { method: 'POST', body: { contact: k, channel: ch } }); CH.toast((r.ok ? '✓ ' : '✗ ') + ch + ': ' + r.detail, !r.ok); } catch (e) { CH.toast(e.message, true); } }
+
+// ---------------------------------------------------------------- escalation
+function rEsc() {
+  const e = A.cfg.escalation || {}, contacts = ['@floor', '@duty', ...Object.keys(A.cfg.contacts || {})];
+  const CHN = ['dashboard', 'telegram', 'sms', 'voice', 'email', 'webhook'];
+  B().innerHTML = ['critical', 'warning', 'info'].map(sev => `<div class="panel"><h2><span class="badge ${sev === 'critical' ? 'b-crit' : sev === 'warning' ? 'b-warn' : 'b-info'}">${sev}</span> escalation ladder</h2><div class="pad" id="esc_${sev}">
+    ${(e[sev] || []).map((t, i) => tierHtml(sev, i, t, contacts, CHN)).join('')}
+    <button class="small" onclick="addTier('${sev}')">+ Add step</button></div></div>`).join('') +
+    `<div class="panel pad"><label>Keep reminding about unanswered emergencies every…</label>
+      <input id="esc_repeat" type="number" min="0" step="0.5" value="${+((e.repeat_critical_secs ?? 300) / 60).toFixed(2)}" style="width:100px;margin-bottom:12px"> <span class="muted">minutes (0 = no reminders)</span>
+      <p class="muted" style="margin-top:0">Each step happens if <b>nobody has tapped “I'm going”</b> that many minutes after the alert opened. <code>@floor</code> = the nurse contact of the resident's floor. <code>@duty</code> = the staff on shift right now (their phone from Staff accounts; that floor first) – use it with SMS / voice. Voice calls are only placed for critical alerts.</p><button class="primary" onclick="saveEsc()">Save escalation</button></div>`;
+}
+function tierHtml(sev, i, t, contacts, CHN) {
+  return `<div class="tier" data-sev="${sev}"><div><label title="0 = straight away">Minutes after the alert</label><input class="t_after" type="number" min="0" step="0.5" style="width:90px" value="${+((t.after_secs ?? 0) / 60).toFixed(2)}"><div class="muted" style="font-size:11px">0 = straight away</div></div>
+    <div><label>Notify</label><div class="chk">${contacts.map(c => `<label><input type="checkbox" class="t_notify" value="${CH.esc(c)}" ${(t.notify || []).includes(c) ? 'checked' : ''}>${CH.esc(c)}</label>`).join('')}</div></div>
+    <div><label>Channels</label><div class="chk">${CHN.map(c => `<label><input type="checkbox" class="t_ch" value="${c}" ${(t.channels || []).includes(c) ? 'checked' : ''}>${c}</label>`).join('')}</div></div>
+    <button class="small" title="remove" onclick="this.parentElement.remove()">✕</button></div>`;
+}
+function addTier(sev) {
+  const box = document.getElementById('esc_' + sev);
+  box.querySelector('button.small:last-child').insertAdjacentHTML('beforebegin', tierHtml(sev, 0, { after_secs: 300, notify: [], channels: ['sms'] }, ['@floor', '@duty', ...Object.keys(A.cfg.contacts || {})], ['dashboard', 'telegram', 'sms', 'voice', 'email', 'webhook']));
+}
+async function saveEsc() {
+  const out = { critical: [], warning: [], info: [] };
+  document.querySelectorAll('.tier').forEach(el => out[el.dataset.sev].push({
+    after_secs: Math.round(Number(el.querySelector('.t_after').value || 0) * 60),
+    notify: [...el.querySelectorAll('.t_notify:checked')].map(x => x.value), channels: [...el.querySelectorAll('.t_ch:checked')].map(x => x.value) }));
+  Object.values(out).forEach(l => l.sort((a, b) => a.after_secs - b.after_secs));
+  out.repeat_critical_secs = Math.round(Number(val('esc_repeat') || 0) * 60);
+  await save('/api/admin/section/escalation', out, 'PUT', 'Escalation saved');
+}
+
+// ---------------------------------------------------------------- thresholds
+function rThr() {
+  const d = A.cfg.defaults || {}, t = d.thresholds || {};
+  B().innerHTML = `<div class="panel"><h2>Facility-wide default thresholds</h2><div class="pad">
+    <p class="muted" style="margin-top:0">These apply to every resident unless their room has a personal override (Rooms → Edit).</p>
+    <div class="thr">${Object.keys(t).map(k => `<div><label title="${k}">${THR_HELP[k] || k}</label><input id="d_${k}" type="number" step="any" value="${t[k]}"></div>`).join('')}</div>
+    <div class="form" style="margin-top:16px"><div><label>Default data source for new rooms</label><select id="d_source">${Object.entries(SOURCES).map(([k, l]) => `<option value="${k}" ${k === d.source ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
+      <div><label>Env var holding the RuView API token</label><input id="d_tokenenv" value="${CH.esc(d.ruview_token_env || 'RUVIEW_API_TOKEN')}"></div></div>
+    <div class="row" style="margin-top:16px"><button class="primary" onclick="saveThr()">Save defaults</button></div></div></div>`;
+}
+async function saveThr() {
+  const d = Object.assign({}, A.cfg.defaults); d.thresholds = {};
+  Object.keys(A.cfg.defaults.thresholds).forEach(k => d.thresholds[k] = Number(val('d_' + k)));
+  d.source = val('d_source'); d.ruview_token_env = val('d_tokenenv');
+  await save('/api/admin/section/defaults', d, 'PUT', 'Defaults saved');
+}
+
+// ---------------------------------------------------------------- facility
+function rFac() {
+  const f = A.cfg.facility || {}, s = A.cfg.server || {}, fl = A.cfg.floors || {}, contacts = Object.keys(A.cfg.contacts || {});
+  const floorsUsed = [...new Set([...Object.keys(fl), ...(A.cfg.rooms || []).map(r => String(r.floor))])].sort();
+  B().innerHTML = `<div class="panel"><h2>Facility</h2><div class="pad form">
+      <div class="wide"><label>Name</label><input id="fa_name" value="${CH.esc(f.name || '')}"></div>
+      <div><label>Night starts</label><input id="fa_ns" type="time" value="${CH.esc(f.night_start || '21:30')}"></div>
+      <div><label>Night ends</label><input id="fa_ne" type="time" value="${CH.esc(f.night_end || '06:30')}"></div>
+      <div><label>Sleep report time</label><input id="fa_sr" type="time" value="${CH.esc(f.sleep_report_time || '07:00')}"></div>
+      <div><label>Daily summary time</label><input id="fa_dt" type="time" value="${CH.esc(f.digest_time || '')}"></div>
+      <div><label title="0 = no night rounds">Room check every … minutes at night</label><input id="fa_rn" type="number" min="0" step="15" value="${(f.rounds || {}).night_minutes ?? 120}" style="width:110px"></div>
+      <div><label title="0 = no day rounds">… and by day</label><input id="fa_rd" type="number" min="0" step="15" value="${(f.rounds || {}).day_minutes ?? 0}" style="width:110px"></div>
+      <div class="wide"><label>Daily summary goes to</label><div class="chk">${contacts.map(c => `<label><input type="checkbox" class="fa_dr" value="${CH.esc(c)}" ${(f.digest_recipients || []).includes(c) ? 'checked' : ''}>${CH.esc(c)}</label>`).join('')}</div></div>
+      <div class="wide"><label>Daily summary channels</label><div class="chk">${['email', 'telegram', 'sms', 'webhook'].map(c => `<label><input type="checkbox" class="fa_dc" value="${c}" ${(f.digest_channels || ['email', 'telegram']).includes(c) ? 'checked' : ''}>${c}</label>`).join('')}</div></div>
+      <div class="wide row"><button class="primary" onclick="saveFac()">Save facility</button><button onclick="sendDigest()">Send daily summary now</button></div></div></div>
+    <div class="panel"><h2>Floors / wings → nurse station contact</h2><div class="pad">
+      <table><tr><th>Floor</th><th>Nurse contact (used for @floor)</th></tr>${floorsUsed.map(x => `<tr><td><b>${CH.esc(x)}</b></td><td><select class="fl" data-f="${CH.esc(x)}"><option value="">— none —</option>${contacts.map(c => `<option ${fl[x]?.contact === c ? 'selected' : ''}>${CH.esc(c)}</option>`).join('')}</select></td></tr>`).join('')}</table>
+      <div class="row" style="margin-top:10px"><input id="nf" placeholder="new floor e.g. 3 or East"><button onclick="addFloor()">+ Add floor</button><button class="primary" onclick="saveFloors()">Save floors</button></div></div></div>
+    <div class="panel"><h2>Server <span class="muted">(restart CareHub after changing)</span></h2><div class="pad form">
+      <div><label>Port</label><input id="sv_port" type="number" value="${s.port || 8800}"></div>
+      <div><label>Poll interval (s)</label><input id="sv_poll" type="number" step="any" value="${s.poll_interval_secs || 5}"></div>
+      <div><label>History sample every (s)</label><input id="sv_hist" type="number" value="${s.history_interval_secs || 15}"></div>
+      <div><label>Keep history (days)</label><input id="sv_ret" type="number" value="${s.retention_days || 30}"></div>
+      <div><label>ESP32 UDP port</label><input id="sv_udp" type="number" value="${s.esp32_udp_port || 5600}"></div>
+      <div><label>New ESP32 sensors</label><select id="sv_auto"><option value="1" ${s.esp32_auto_rooms === false ? '' : 'selected'}>create their room automatically</option><option value="0" ${s.esp32_auto_rooms === false ? 'selected' : ''}>wait for an admin to assign them</option></select></div>
+      <div class="wide"><button class="primary" onclick="saveSrv()">Save server settings</button></div></div></div>`;
+}
+async function saveFac() {
+  await save('/api/admin/section/facility', Object.assign({}, A.cfg.facility, { name: val('fa_name'), night_start: val('fa_ns'), night_end: val('fa_ne'), sleep_report_time: val('fa_sr'),
+    digest_time: val('fa_dt') || undefined, rounds: { night_minutes: Number(val('fa_rn') || 0), day_minutes: Number(val('fa_rd') || 0) }, digest_recipients: [...document.querySelectorAll('.fa_dr:checked')].map(x => x.value),
+    digest_channels: [...document.querySelectorAll('.fa_dc:checked')].map(x => x.value) }), 'PUT', 'Facility saved');
+}
+async function sendDigest() {
+  try { const r = await api('/api/admin/digest', { method: 'POST' });
+    alert(r.text + '\n\n— Delivery —\n' + (r.results.map(x => `${x.contact} via ${x.channel}: ${x.ok ? 'sent' : x.detail}`).join('\n') || 'no recipients/channels configured'));
+  } catch (e) { CH.toast(e.message, true); }
+}
+function addFloor() { const f = val('nf'); if (!f) return; A.cfg.floors = Object.assign({}, A.cfg.floors, { [f]: { contact: '' } }); rFac(); }
+async function saveFloors() { const out = {}; document.querySelectorAll('.fl').forEach(s => out[s.dataset.f] = { contact: s.value }); await save('/api/admin/section/floors', out, 'PUT', 'Floors saved'); }
+async function saveSrv() { await save('/api/admin/section/server', Object.assign({}, A.cfg.server, { port: Number(val('sv_port')), poll_interval_secs: Number(val('sv_poll')), history_interval_secs: Number(val('sv_hist')), retention_days: Number(val('sv_ret')), esp32_udp_port: Number(val('sv_udp')), esp32_auto_rooms: val('sv_auto') === '1' }), 'PUT', 'Saved – port changes need a restart'); }
+
+// ---------------------------------------------------------------- health / audit / raw
+async function rHealth() {
+  const [h, ch, sum, bk, arch] = await Promise.all([api('/api/admin/health'), api('/api/admin/channels'), CH.api('/api/summary'), api('/api/admin/backups'), api('/api/admin/archives').catch(() => [])]);
+  const last = bk.backups[0], ageH = last ? (Date.now() / 1000 - last.ts) / 3600 : null;
+  const off = h.filter(x => x.status === 'offline');
+  B().innerHTML = `<div class="grid4" style="margin-bottom:14px">
+    <div class="panel kpi"><div class="l">Rooms</div><div class="v">${h.length}</div></div>
+    <div class="panel kpi"><div class="l">Sensors offline</div><div class="v" style="color:${off.length ? 'var(--crit)' : 'var(--ok)'}">${off.length}</div></div>
+    <div class="panel kpi"><div class="l">Uptime</div><div class="v">${CH.dur(sum.uptime_secs)}</div></div>
+    <div class="panel kpi"><div class="l">Alert channels ready</div><div class="v">${Object.values(ch).filter(Boolean).length}/${Object.keys(ch).length}</div></div></div>
+    <div class="panel"><h2>Backups <span class="badge ${ageH == null || ageH > 36 ? 'b-crit' : 'b-ok'}">${ageH == null ? 'no backup yet' : 'last ' + CH.dur(ageH * 3600) + ' ago'}</span>
+      <button class="small primary" style="margin-left:auto" id="bkNow" onclick="backupNow()">Back up now</button></h2>
+      <div class="pad" style="padding-top:0"><div class="muted" style="margin-bottom:8px">Every night at ${CH.esc(bk.time || '—')}, keeping the last ${bk.keep}. Folder: <code>${CH.esc(bk.dir)}</code>.
+        Backups contain residents' health data – keep a copy somewhere safe <b>off this computer</b> (download below, or copy the folder).
+        Restore: stop CareHub, then <code>python3 run.py --restore &lt;file&gt;</code> (Docker: see README → Backups).</div>
+      <div style="margin:0 0 10px">${offsiteHtml(bk.offsite)}</div>
+      ${bk.backups.length ? `<table><tr><th>Backup</th><th>Size</th><th></th></tr>${bk.backups.slice(0, 20).map(b => `<tr><td>${CH.fmtDT(b.ts)} <span class="muted">${CH.esc(b.name)}</span></td>
+        <td>${(b.size / 1048576).toFixed(1)} MB</td><td><button class="small" onclick="dlBackup(${CH.js(b.name)})">⬇ Download</button></td></tr>`).join('')}</table>` : '<div class="empty">No backups yet – press “Back up now”.</div>'}</div></div>
+    ${arch.length ? `<div class="panel"><h2>Former residents – archives <span class="muted">(${arch.length})</span></h2><div class="tbl-wrap"><table><tr><th>Room</th><th>Left</th><th>Reason</th><th>By</th><th></th></tr>
+      ${arch.map(x => `<tr><td>${CH.esc(x.room_id)}</td><td>${CH.fmtDT(x.end_ts)}</td><td>${CH.esc(x.reason || '')}</td><td>${CH.esc(x.ended_by || '')}</td>
+        <td><button class="small" onclick="dlArchive(${CH.js(x.archive)})">⬇ Archive</button></td></tr>`).join('')}</table></div></div>` : ''}
+    <div class="panel"><h2>Room sensors</h2><div class="tbl-wrap"><table><tr><th>Room</th><th>Source</th><th>Endpoint</th><th>Status</th><th>Last data</th><th>Token</th></tr>
+    ${h.map(x => `<tr><td><b>${CH.esc(x.room_id)}</b></td><td>${CH.esc(x.source)}</td><td class="muted">${CH.esc(x.url || '')}</td>
+      <td><span class="badge ${x.status === 'offline' ? 'b-crit' : 'b-ok'}">${CH.esc(x.status)}</span></td><td>${x.last_online_secs_ago == null ? '–' : CH.dur(x.last_online_secs_ago) + ' ago'}</td>
+      <td>${x.source === 'ruview' ? (x.token_set ? '✓' : '<span class="badge b-warn">missing</span>') : ''}</td></tr>`).join('')}</table></div></div>`;
+}
+function offsiteHtml(o) {
+  if (!o || !o.configured) return '<span class="badge b-warn">No off-site copy</span> <span class="muted">Backups stay on this computer. Set <code>server.offsite</code> (WebDAV / Nextcloud / NAS, or a USB folder) and <code>CAREHUB_BACKUP_PASSPHRASE</code> – see README → Backups.</span>';
+  const st = Object.values(o.status || {}), bad = st.filter(x => !x.ok), age = o.last_ok_hours;
+  return `<span class="badge ${!o.passphrase_set || bad.length || age == null || age > 36 ? 'b-crit' : 'b-ok'}">Off-site ${age == null ? 'never sent' : 'last ' + CH.dur(age * 3600) + ' ago'}</span>
+    <span class="muted">encrypted → ${CH.esc(o.targets.join(' + '))} (${CH.esc(o.where)})</span>
+    ${!o.passphrase_set ? '<b style="color:var(--crit)"> CAREHUB_BACKUP_PASSPHRASE not set – nothing is sent.</b>' : ''}
+    ${bad.map(x => `<div style="color:var(--crit)">✗ ${CH.esc(x.target)}: ${CH.esc(x.detail)}</div>`).join('')}
+    <button class="small" style="margin-left:8px" onclick="offsiteNow(this)">Send latest off-site now</button>`;
+}
+async function offsiteNow(b) {
+  b.disabled = true; b.textContent = 'Encrypting & sending…';
+  try { const r = await api('/api/admin/backups/offsite', { method: 'POST' }); r.results.forEach(x => CH.toast((x.ok ? '✓ ' : '✗ ') + x.target + ': ' + (x.ok ? `${(x.size / 1048576).toFixed(1)} MB in ${x.secs}s` : x.detail), !x.ok, 8000)); }
+  catch (e) { CH.toast('✗ ' + e.message, true); }
+  rHealth();
+}
+async function backupNow() {
+  const b = document.getElementById('bkNow'); b.disabled = true; b.textContent = 'Backing up…';
+  try { const r = await api('/api/admin/backups', { method: 'POST' }); CH.toast(`✓ Backup ${r.name} (${(r.size / 1048576).toFixed(1)} MB)`); }
+  catch (e) { CH.toast('✗ Backup failed: ' + e.message, true); }
+  rHealth();
+}
+async function dlBackup(name) {
+  const tok = CH.store.get('token', '');
+  const r = await fetch('/api/admin/backups/' + encodeURIComponent(name), { credentials: 'same-origin', headers: tok ? { Authorization: 'Bearer ' + tok } : {} });
+  if (!r.ok) return CH.toast('Download failed', true);
+  const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(await r.blob()), download: name });
+  document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+}
+async function rAudit() {
+  const a = await api('/api/admin/audit?limit=500');
+  B().innerHTML = `<div class="panel"><h2>Audit log – who did what</h2><div class="tbl-wrap"><table><tr><th>Time</th><th>By</th><th>Action</th><th>Details</th></tr>
+    ${a.map(x => `<tr><td style="white-space:nowrap">${CH.fmtDT(x.ts)}</td><td>${CH.esc(x.actor)}</td><td>${CH.esc(x.action)}</td><td class="muted">${CH.esc(x.detail)}</td></tr>`).join('') || '<tr><td colspan=4 class="empty">Nothing yet</td></tr>'}</table></div></div>`;
+}
+function rRaw() {
+  B().innerHTML = `<div class="panel"><h2>Raw configuration (config/facility.json)</h2><div class="pad"><textarea class="code" id="raw">${CH.esc(JSON.stringify(A.cfg, null, 2))}</textarea>
+    <div class="row" style="margin-top:10px"><button class="primary" onclick="saveRaw()">Validate & save</button><span class="muted">A backup of the previous version is kept in config/backups/.</span></div></div></div>`;
+}
+async function saveRaw() { let j; try { j = JSON.parse(document.getElementById('raw').value); } catch (e) { return CH.toast('Invalid JSON: ' + e.message, true); } await save('/api/admin/config', j, 'PUT', 'Configuration saved'); }
+
+(async () => {
+  try { const s = await CH.api('/api/summary'); CH.header('admin', s.facility, s.me); await load(); nav(); await render(); }
+  catch (e) { document.body.insertAdjacentHTML('beforeend', e.status === 403 && String(e.message).startsWith('change_password')
+    ? `<div class="panel empty" style="margin:30px auto;max-width:520px">🔒 Admin accounts need a password of at least 8 characters.<br>
+        Change yours in the <b>👤 menu → Change PIN</b> (top right), then reload this page. Alerts and the live monitor keep working meanwhile.</div>`
+    : e.status === 403
+    ? `<div class="panel empty" style="margin:30px auto;max-width:520px">The admin area is for administrators.<br>Ask an admin if you need a room, threshold or contact changed. <a href="/">Back to the live monitor</a></div>`
+    : `<div class="empty">Could not load admin: ${CH.esc(e.message)}</div>`); }
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,21 @@
+{
+  "name": "CareHub – Resident monitoring",
+  "short_name": "CareHub",
+  "description": "Live vitals, falls and emergency alerts for every resident room",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0d2433",
+  "theme_color": "#0d2433",
+  "icons": [
+    {"src": "/icon-192.png", "sizes": "192x192", "type": "image/png"},
+    {"src": "/icon-512.png", "sizes": "512x512", "type": "image/png"},
+    {"src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"},
+    {"src": "/favicon.svg", "sizes": "any", "type": "image/svg+xml"}
+  ],
+  "shortcuts": [
+    {"name": "Shift handover", "url": "/report"},
+    {"name": "Analytics", "url": "/analytics"}
+  ]
+}

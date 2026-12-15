@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0d2433">
+<meta name="referrer" content="no-referrer">
+<title>Family updates</title>
+<script src="/theme.js"></script>
+<script src="/i18n.js"></script>
+<link rel="stylesheet" href="/app.css">
+<link rel="icon" href="/favicon.svg">
+<style>
+  body{background:var(--bg)}
+  .wrap{max-width:640px;margin:0 auto;padding:16px 14px 40px}
+  .top{display:flex;align-items:center;gap:10px;margin-bottom:14px}
+  .top h1{font-size:20px;margin:0}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px;margin-bottom:12px;box-shadow:var(--shadow)}
+  .big{font-size:22px;font-weight:700;line-height:1.3}
+  .soft{color:var(--muted);font-size:14px}
+  .ok{color:var(--ok);font-weight:650}
+  .msgs{display:flex;flex-direction:column;gap:8px;max-height:52vh;overflow:auto;padding:2px}
+  .msg{max-width:85%;padding:9px 12px;border-radius:14px;font-size:15px;line-height:1.4;white-space:pre-wrap;word-wrap:break-word}
+  .msg.staff{background:var(--info-bg);align-self:flex-start;border-bottom-left-radius:4px}
+  .msg.family{background:var(--ok-bg);align-self:flex-end;border-bottom-right-radius:4px}
+  .msg .m{font-size:11.5px;color:var(--muted);margin-top:3px}
+  form.send{display:flex;gap:8px;margin-top:10px}
+  form.send textarea{flex:1;min-height:44px;font-size:15px;resize:vertical}
+  .note{font-size:12px;color:var(--muted);margin-top:16px;line-height:1.5}
+</style>
+</head>
+<body>
+<div class="wrap" id="app"><div class="card soft">Loading…</div></div>
+<script src="/common.js"></script>
+<script>
+const esc = CH.esc, T = CH.t;
+async function call(path, opts = {}) {
+  const r = await fetch(path, { method: opts.method || 'GET', credentials: 'same-origin',
+    headers: { 'Content-Type': 'application/json' }, body: opts.body ? JSON.stringify(opts.body) : undefined });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) { const e = new Error(d.error || r.statusText); e.status = r.status; throw e; }
+  return d;
+}
+function stop(msg) {
+  document.getElementById('app').innerHTML = `<div class="card"><div class="big">${T('Family updates')}</div><p class="soft">${esc(msg)}</p></div>` + langPick();
+  bindLang();
+}
+const langPick = () => `<div style="text-align:center;margin-top:12px"><select id="langPick" style="font-size:13px" aria-label="Language">${Object.entries(CHI18N.LANGS).map(([k, l]) => `<option value="${k}" ${CHI18N.lang === k ? 'selected' : ''}>🌐 ${l}</option>`).join('')}</select></div>`;
+const bindLang = () => { const p = document.getElementById('langPick'); if (p) p.onchange = e => CHI18N.set(e.target.value); };
+async function start() {
+  const code = new URLSearchParams(location.search).get('invite');
+  if (code) {
+    history.replaceState(null, '', '/family');            // don't leave the one-time code in history
+    try { await call('/api/family/claim', { method: 'POST', body: { code } }); }
+    catch (e) { return stop(e.message); }
+  }
+  try { await render(); } catch (e) { stop(e.status === 401 ? T('Please open the invitation link the care home sent you.') : e.message); return; }
+  setInterval(() => loadMessages().catch(() => { }), 60000);
+}
+async function render() {
+  const s = await call('/api/family/summary');
+  document.title = `${s.resident} – ${T('Family updates')}`;
+  const ln = s.last_night;
+  document.getElementById('app').innerHTML = `
+    <div class="top"><div><h1>${esc(s.resident)}</h1><div class="soft">${esc(s.facility)} · ${T('hello {name}', { name: esc(s.me.name) })}</div></div></div>
+    <div class="card">
+      <div class="soft">${T('Last night')}</div>
+      <div class="big">${ln ? T('{name} slept about {h} hours – {words}.', { name: esc(s.resident), h: CH.fmtNum(ln.hours, 1), words: esc(T(ln.words)) }) : T('No sleep summary yet.')}</div>
+      ${s.today_activity ? `<p style="margin:10px 0 0">${T('Today {name} has been {activity}.', { name: esc(s.resident), activity: '<b>' + esc(T(s.today_activity)) + '</b>' })}</p>` : ''}
+      <p class="soft" style="margin:10px 0 0">${s.monitoring_ok ? '<span class="ok">✓</span> ' + T('Room monitoring is working.') : T('Room monitoring is being checked by the staff.')}</p>
+    </div>
+    ${s.nights.length > 1 ? `<div class="card"><div class="soft" style="margin-bottom:6px">${T('Hours of sleep – last {n} nights', { n: s.nights.length })}</div><canvas id="sleep"></canvas></div>` : ''}
+    <div class="card"><div class="soft" style="margin-bottom:8px">${T('Messages with the care team')}</div>
+      <div class="msgs" id="msgs"></div>
+      <form class="send" id="send"><textarea id="txt" maxlength="2000" placeholder="${T('Write to the care team…')}"></textarea><button class="primary" type="submit">${T('Send')}</button></form>
+      <div class="soft" style="font-size:12px;margin-top:6px">${T('For anything urgent, please phone the care home.')}</div></div>
+    <div class="note">${T('family.note')}<br><a href="#" id="out">${T('Sign out on this device')}</a></div>` + langPick();
+  bindLang();
+  if (s.nights.length > 1)
+    CH.barChart(document.getElementById('sleep'), s.nights.map(n => new Date(n.night + 'T12:00').toLocaleDateString([], { weekday: 'short' })),
+      [{ name: T('hours asleep'), color: '#5b4bc4', values: s.nights.map(n => n.hours || 0) }], { height: 150 });
+  document.getElementById('send').onsubmit = async e => {
+    e.preventDefault(); const t = document.getElementById('txt');
+    if (!t.value.trim()) return;
+    try { await call('/api/family/messages', { method: 'POST', body: { text: t.value } }); t.value = ''; loadMessages(); }
+    catch (err) { CH.toast(err.message, true); }
+  };
+  document.getElementById('out').onclick = async e => { e.preventDefault(); if (confirm(T('Sign out? You will need a new invitation link to come back.'))) { await call('/api/family/logout', { method: 'POST' }); stop(T('Signed out.')); } };
+  await loadMessages();
+}
+async function loadMessages() {
+  const list = await call('/api/family/messages'), box = document.getElementById('msgs');
+  if (!box) return;
+  box.innerHTML = list.length ? list.map(m => `<div class="msg ${m.sender === 'family' ? 'family' : 'staff'}">${esc(m.text)}
+    <div class="m">${esc(m.sender === 'family' ? m.author : m.author + ' · ' + T('care team'))} · ${CH.fmtDT(m.ts)}</div></div>`).join('')
+    : `<div class="soft">${T('No messages yet.')}</div>`;
+  box.scrollTop = box.scrollHeight;
+}
+start();
+</script>
+</body>
+</html>

@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CareHub – Analytics</title>
+<script src="/theme.js"></script>
+<script src="/i18n.js"></script>
+<link rel="stylesheet" href="/app.css">
+<link rel="icon" href="/favicon.svg">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/icon-192.png">
+<meta name="theme-color" content="#0d2433">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<style>
+  .page{padding:14px 20px;display:flex;flex-direction:column;gap:14px}
+  .bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .bar button.on{background:var(--on);color:#fff;border-color:var(--on)}
+  .pad{padding:12px 14px}
+  .tbl-wrap{max-height:460px;overflow:auto}
+  td.flag{color:var(--crit);font-weight:700}
+  .spark{width:110px;height:26px}
+  .insight{padding:8px 12px;border-left:4px solid var(--warn);background:var(--warn-bg);border-radius:6px;margin:0 0 6px}
+  .insight.crit{border-color:var(--crit);background:var(--crit-bg)}
+  .insight.ok{border-color:var(--ok);background:var(--ok-bg)}
+</style>
+</head>
+<body>
+<div class="page">
+  <div class="bar"><b>Period:</b>
+    <span id="periods"></span>
+    <span style="margin-left:auto" class="row"><b>Export CSV:</b>
+      <button onclick="exp('readings.csv')">Vitals</button><button onclick="exp('alerts.csv')">Alerts</button><button onclick="exp('sleep.csv')">Sleep</button>
+      <button onclick="runSleep()" title="Analyse last night now">Run sleep analysis</button></span></div>
+  <div class="grid4" id="kpis"></div>
+  <div class="panel"><h2>Things that need attention</h2><div class="pad" id="insights"></div></div>
+  <div class="panel" style="margin-top:12px"><h2>🩹 Falls – last 90 days <span class="muted" style="font-weight:400">(from incident reports)</span></h2>
+    <div class="pad" id="falls"><span class="muted">Loading…</span></div></div>
+  <div class="panel" style="margin-top:12px"><h2>📉 Slow changes <span class="muted" style="font-weight:400">– last 4 weeks compared with each resident's 2 months before</span></h2>
+    <div class="pad" id="slow"><span class="muted">Loading…</span></div></div>
+  <div class="grid2">
+    <div class="panel"><h2>Alerts per day</h2><div class="pad"><canvas id="cDaily"></canvas></div></div>
+    <div class="panel"><h2>Alerts by type</h2><div class="pad"><canvas id="cKind"></canvas></div></div>
+  </div>
+  <div class="panel"><h2>Residents – vitals summary <span class="muted" style="font-weight:400">(click a row for trends)</span></h2><div class="tbl-wrap" id="vitals"></div></div>
+  <div class="panel" id="trendPanel" style="display:none"><h2 id="trendTitle"></h2><div class="pad"><canvas id="cTrend"></canvas><canvas id="cTrendMo" style="margin-top:8px"></canvas></div></div>
+  <div class="panel"><h2>Sleep quality – recent nights</h2><div class="tbl-wrap" id="sleep"></div></div>
+  <div class="grid2">
+    <div class="panel"><h2>Alerts by room</h2><div class="tbl-wrap" id="byRoom"></div></div>
+    <div class="panel"><h2>Staff response times</h2><div class="pad" id="resp"></div></div>
+  </div>
+</div>
+<script src="/common.js"></script>
+<script>
+const P = { hours: Number(CH.store.get('an_hours', 168)), data: null, kinds: {} };
+const PERIODS = [[24, '24 hours'], [168, '7 days'], [720, '30 days'], [2160, '90 days']];
+
+async function loadFalls() {
+  const box = document.getElementById('falls');
+  try {
+    const f = await CH.api('/api/incidents/falls?days=90');
+    if (!f.total) { box.innerHTML = '<span class="muted">No falls recorded in incident reports. ✅</span>'; return; }
+    const top = f.by_hour.map((n, h) => [h, n]).filter(x => x[1]).sort((a, b) => b[1] - a[1]).slice(0, 3);
+    const place = Object.entries(f.by_place).sort((a, b) => b[1] - a[1]);
+    box.innerHTML = `<div style="margin-bottom:8px"><b>${f.total}</b> ${f.total === 1 ? 'fall or near miss' : 'falls / near misses'}.
+        Most often at <b>${top.map(([h]) => String(h).padStart(2, '0') + ':00').join(', ')}</b>; place: <b>${CH.esc(place.map(([p, n]) => `${p} (${n})`).join(', '))}</b>.</div>
+      ${f.repeat_fallers.length ? `<div style="color:var(--crit);margin-bottom:8px">Fell more than once: ${f.repeat_fallers.map(x => `<a href="/resident?room=${encodeURIComponent(x.room_id)}&days=30">${CH.esc(x.resident)} (${x.n}×)</a>`).join(', ')} – review their falls risk.</div>` : ''}
+      <canvas id="fallHours"></canvas>`;
+    CH.barChart(document.getElementById('fallHours'), f.by_hour.map((_, h) => String(h).padStart(2, '0')), [{ name: 'Falls by hour of day', color: '#c01c28', values: f.by_hour }], { height: 150 });
+  } catch (e) { box.textContent = e.message; }
+}
+async function loadSlow() {
+  const box = document.getElementById('slow');
+  try {
+    const list = await CH.api('/api/trends');
+    box.innerHTML = list.length ? list.map(x => `<div style="padding:6px 0;border-bottom:1px solid var(--line)">
+        <span class="badge ${x.worst === 'concern' ? 'b-crit' : 'b-warn'}">${x.worst === 'concern' ? 'review' : 'watch'}</span>
+        <b><a href="/resident?room=${encodeURIComponent(x.room_id)}&days=30">Room ${CH.esc(x.room_id)} · ${CH.esc(x.resident)}</a></b>
+        <ul style="margin:4px 0 0;padding-left:20px">${x.changes.map(c => `<li>${CH.esc(c.text)}</li>`).join('')}</ul></div>`).join('')
+      : '<span class="muted">No gradual changes detected. (Needs about 8 weeks of data per resident.)</span>';
+  } catch (e) { box.textContent = e.message; }
+}
+async function load() {
+  document.getElementById('periods').innerHTML = PERIODS.map(([h, l]) => `<button class="${P.hours === h ? 'on' : ''}" onclick="setP(${h})">${l}</button>`).join(' ');
+  const [d, kinds, rooms] = await Promise.all([CH.api('/api/analytics?hours=' + P.hours), CH.api('/api/kinds'), CH.api('/api/rooms')]);
+  P.data = d; P.kinds = kinds; P.rooms = Object.fromEntries(rooms.map(r => [r.id, r]));
+  render();
+}
+function setP(h) { P.hours = h; CH.store.set('an_hours', h); load(); }
+function exp(name) { location.href = `/api/export/${name}?hours=${P.hours}`; }
+async function runSleep() { await CH.api('/api/sleep/run', { method: 'POST' }); CH.toast('Sleep analysis complete'); load(); }
+
+function render() {
+  const d = P.data, a = d.alerts;
+  const total = a.by_kind.reduce((s, x) => s + x.n, 0), crit = a.by_kind.filter(x => x.severity === 'critical').reduce((s, x) => s + x.n, 0);
+  const falls = a.by_kind.filter(x => (P.kinds[x.kind] || {}).category === 'fall').reduce((s, x) => s + x.n, 0);
+  const rc = a.response.find(x => x.severity === 'critical');
+  const latest = latestSleep();
+  const poor = latest.filter(s => s.data.poor).length;
+  document.getElementById('kpis').innerHTML = [
+    ['Alerts', total, ''], ['Critical', crit, crit ? 'var(--crit)' : ''], ['Falls', falls, falls ? 'var(--crit)' : ''],
+    ['Avg response (critical)', rc ? CH.dur(rc.avg_ack_secs) : '–', rc && rc.avg_ack_secs > 120 ? 'var(--warn)' : ''],
+  ].map(([l, v, c]) => `<div class="panel kpi"><div class="l">${l}</div><div class="v" style="color:${c || 'inherit'}">${v}</div></div>`).join('');
+
+  // daily stacked bars
+  const days = [...new Set(a.daily.map(x => x.day))];
+  const stack = (sev, color, name) => ({ name, color, values: days.map(dd => (a.daily.find(x => x.day === dd && x.severity === sev) || {}).n || 0) });
+  CH.barChart(document.getElementById('cDaily'), days.map(x => x.slice(5)), [stack('critical', '#c01c28', 'Critical'), stack('warning', '#e48a1a', 'Warning'), stack('info', '#7aa7e0', 'Info')]);
+  const kinds = {};
+  a.by_kind.forEach(x => { kinds[x.kind] = kinds[x.kind] || { c: 0, w: 0 }; kinds[x.kind][x.severity === 'critical' ? 'c' : 'w'] += x.n; });
+  const kk = Object.keys(kinds).sort((x, y) => (kinds[y].c + kinds[y].w) - (kinds[x].c + kinds[x].w));
+  CH.barChart(document.getElementById('cKind'), kk.map(k => (P.kinds[k] || {}).label?.split(' (')[0] || k), [
+    { name: 'Critical', color: '#c01c28', values: kk.map(k => kinds[k].c) }, { name: 'Warning/info', color: '#e48a1a', values: kk.map(k => kinds[k].w) }]);
+
+  // vitals table
+  const v = d.vitals;
+  document.getElementById('vitals').innerHTML = v.length ? `<table><tr><th>Room</th><th>Resident</th><th>HR avg</th><th>HR range</th><th>Breathing avg</th><th>Breathing range</th><th>Activity</th><th>In room</th><th>Sensor uptime</th><th>Alerts</th></tr>
+    ${v.map(x => { const t = (P.rooms[x.room_id] || {}); const n = (a.by_room.find(r => r.room_id === x.room_id) || {}); return `<tr style="cursor:pointer" onclick="trend(${CH.js(x.room_id)})">
+      <td><b>${CH.esc(x.room_id)}</b></td><td>${CH.esc(x.resident)}</td>
+      <td class="num">${CH.fmtNum(x.hr_avg)}</td><td class="num ${x.hr_max > 120 || (x.hr_min && x.hr_min < 45) ? 'flag' : ''}">${CH.fmtNum(x.hr_min)}–${CH.fmtNum(x.hr_max)}</td>
+      <td class="num">${CH.fmtNum(x.br_avg, 1)}</td><td class="num ${x.br_max > 28 || (x.br_min !== null && x.br_min < 4) ? 'flag' : ''}">${CH.fmtNum(x.br_min)}–${CH.fmtNum(x.br_max)}</td>
+      <td class="num">${CH.fmtNum(x.motion_avg)}%</td><td class="num">${Math.round(x.presence_ratio * 100)}%</td>
+      <td class="num ${x.uptime_ratio < .95 ? 'flag' : ''}">${Math.round(x.uptime_ratio * 100)}%</td><td class="num">${n.n || 0}${n.critical ? ` <span class="badge b-crit">${n.critical}</span>` : ''}</td></tr>`; }).join('')}</table>`
+    : '<div class="empty">No data recorded in this period yet.</div>';
+
+  // sleep table with sparkline of score
+  const byRoom = {}; d.sleep.forEach(s => (byRoom[s.room_id] = byRoom[s.room_id] || []).push(s));
+  document.getElementById('sleep').innerHTML = latest.length ? `<table><tr><th>Room</th><th>Resident</th><th>Last night</th><th>Score</th><th>Trend</th><th>Asleep</th><th>Efficiency</th><th>Awakenings</th><th>Out of bed</th><th>Breathing pauses/h</th><th>Why poor</th></tr>
+    ${latest.map(s => { const x = s.data; return `<tr><td><b>${CH.esc(s.room_id)}</b></td><td>${CH.esc((P.rooms[s.room_id] || {}).resident?.name || '')}</td><td>${CH.esc(s.night)}</td>
+      <td><span class="badge ${x.status !== 'ok' ? 'b-off' : x.poor ? 'b-warn' : 'b-ok'}">${x.status === 'ok' ? x.score : 'no data'}</span></td>
+      <td><canvas class="spark" id="sp-${CH.esc(s.room_id)}"></canvas></td><td class="num">${CH.fmtNum(x.asleep_hours, 1)} h</td><td class="num">${x.efficiency != null ? Math.round(x.efficiency * 100) + '%' : '–'}</td>
+      <td class="num">${x.wake_episodes ?? '–'}</td><td class="num">${x.out_of_room_episodes ?? '–'}</td><td class="num ${x.apnea_per_hour > 15 ? 'flag' : ''}">${x.apnea_per_hour ?? '–'}</td>
+      <td class="muted">${CH.esc((x.reasons || []).join(', '))}</td></tr>`; }).join('')}</table>`
+    : '<div class="empty">No sleep reports yet. They are generated each morning; or press “Run sleep analysis”.</div>';
+  latest.forEach(s => { const pts = (byRoom[s.room_id] || []).slice().reverse().map((r, i) => [i, r.data.score ?? null]); const c = document.getElementById('sp-' + s.room_id); if (c) CH.lineChart(c, [{ name: '', color: '#5b4bc4', points: pts }], { height: 26, ymin: 0, ymax: 100, xfmt: () => '', gap: 99 }); });
+
+  // by room / response
+  document.getElementById('byRoom').innerHTML = a.by_room.length ? `<table><tr><th>Room</th><th>Resident</th><th>Alerts</th><th>Critical</th></tr>${a.by_room.map(r => `<tr><td>${CH.esc(r.room_id)}</td><td>${CH.esc(r.resident)}</td><td class="num">${r.n}</td><td class="num">${r.critical}</td></tr>`).join('')}</table>` : '<div class="empty">No alerts 🎉</div>';
+  document.getElementById('resp').innerHTML = a.response.length ? `<table><tr><th>Severity</th><th>Acknowledged</th><th>Average time to acknowledge</th><th>Slowest</th></tr>${a.response.map(r => `<tr><td>${r.severity}</td><td class="num">${r.n}</td><td class="num">${CH.dur(r.avg_ack_secs)}</td><td class="num">${CH.dur(r.max_ack_secs)}</td></tr>`).join('')}</table>
+    <p class="muted">Target: critical alerts acknowledged within 2 minutes (before the first escalation).</p>` : '<div class="muted">No acknowledged alerts in this period.</div>';
+
+  // insights – plain-language findings
+  const ins = [];
+  a.by_room.filter(r => r.critical >= 2).forEach(r => ins.push(['crit', `Room ${r.room_id} (${r.resident}) had ${r.critical} critical alerts – review care plan with the doctor.`]));
+  a.by_kind.filter(x => (P.kinds[x.kind] || {}).category === 'fall').forEach(x => ins.push(['crit', `${x.n} × ${P.kinds[x.kind].label.toLowerCase()} in this period.`]));
+  latest.filter(s => s.data.poor).forEach(s => ins.push(['', `Room ${s.room_id}: poor sleep last night (${(s.data.reasons || []).join(', ')}).`]));
+  Object.entries(byRoom).forEach(([rid, list]) => { const bad = list.slice(0, 3).filter(s => s.data.poor).length; if (bad >= 3) ins.push(['crit', `Room ${rid}: poor sleep 3 nights in a row.`]); });
+  v.filter(x => x.uptime_ratio < .9).forEach(x => ins.push(['', `Room ${x.room_id} sensor was offline ${Math.round((1 - x.uptime_ratio) * 100)}% of the time – check power/WiFi.`]));
+  if (rc && rc.avg_ack_secs > 120) ins.push(['', `Critical alerts take ${CH.dur(rc.avg_ack_secs)} on average to acknowledge (target < 2 min).`]);
+  document.getElementById('insights').innerHTML = ins.length ? ins.map(([c, t]) => `<div class="insight ${c}">${CH.esc(t)}</div>`).join('') : '<div class="insight ok">Nothing unusual in this period.</div>';
+}
+function latestSleep() { const seen = {}; return P.data.sleep.filter(s => !seen[s.room_id] && (seen[s.room_id] = 1)).sort((a, b) => a.room_id.localeCompare(b.room_id, undefined, { numeric: true })); }
+async function trend(rid) {
+  const h = await CH.api(`/api/analytics/room/${rid}?hours=${P.hours}`);
+  const p = document.getElementById('trendPanel'); p.style.display = '';
+  document.getElementById('trendTitle').textContent = `Room ${rid} · ${(P.rooms[rid] || {}).resident?.name || ''} – hourly averages`;
+  const fmt = x => new Date(x * 1000).toLocaleString([], P.hours > 48 ? { month: 'short', day: 'numeric' } : { hour: '2-digit', minute: '2-digit' });
+  CH.lineChart(document.getElementById('cTrend'), [{ name: 'Heart rate', color: '#c01c28', points: h.map(x => [x.hour, x.hr]) }, { name: 'Breathing', color: '#1d5fc0', points: h.map(x => [x.hour, x.br]) }], { height: 200, xfmt: fmt, gap: 7300 });
+  CH.lineChart(document.getElementById('cTrendMo'), [{ name: 'Activity %', color: '#0f6f8f', points: h.map(x => [x.hour, x.motion]) }], { height: 110, xfmt: fmt, gap: 7300, legend: true, ymin: 0 });
+  p.scrollIntoView({ behavior: 'smooth' });
+}
+(async () => { try { const s = await CH.api('/api/summary'); CH.header('analytics', s.facility, s.me); await load(); loadSlow(); loadFalls(); } catch (e) { document.body.insertAdjacentHTML('beforeend', `<div class="empty">${CH.esc(e.message)}</div>`); } })();
+</script>
+</body>
+</html>

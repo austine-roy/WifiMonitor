@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0d2433">
+<title>CareHub – Room check</title>
+<script src="/theme.js"></script>
+<script src="/i18n.js"></script>
+<link rel="stylesheet" href="/app.css">
+<link rel="icon" href="/favicon.svg">
+<link rel="manifest" href="/manifest.webmanifest">
+<style>
+  .wrap{max-width:480px;margin:0 auto;padding:16px}
+  .room{font-size:34px;font-weight:800;line-height:1}
+  .who{font-size:18px;font-weight:600;margin:4px 0 2px}
+  .big{display:block;width:100%;padding:18px 16px;font-size:19px;font-weight:700;border-radius:14px;margin:10px 0;text-align:left}
+  .big small{display:block;font-size:13px;font-weight:500;opacity:.85;margin-top:2px}
+  .ok{background:var(--ok);border-color:var(--ok);color:#fff}
+  .att{background:var(--warn);border-color:var(--warn);color:#fff}
+  .abs{background:var(--panel);}
+  .done{text-align:center;padding:30px 10px}
+  .done .tick{font-size:64px;line-height:1}
+</style>
+</head>
+<body>
+<div class="wrap" id="app"><div class="empty">Loading…</div></div>
+<script src="/common.js"></script>
+<script>
+const T = CH.t;
+const rid = new URLSearchParams(location.search).get('room') || '';
+const app = document.getElementById('app');
+async function start() {
+  if (!rid) { app.innerHTML = `<div class="empty">${T('Scan the QR code on a room door to record a check.')}</div>`; return; }
+  let room, hist;
+  try { [room, hist] = await Promise.all([CH.api('/api/rooms/' + encodeURIComponent(rid)), CH.api(`/api/rooms/${encodeURIComponent(rid)}/checks?hours=12`)]); }
+  catch (e) { app.innerHTML = `<div class="empty">${CH.esc(e.message)}</div>`; return; }
+  const last = hist[0];
+  app.innerHTML = `
+    <div class="muted">${T('Room check')}</div>
+    <div class="room">${T('Room {room}', { room: CH.esc(room.id) })}</div>
+    <div class="who" style="display:flex;align-items:center;gap:12px;margin:6px 0">${CH.avatar(room, 84)}<div>${CH.esc(room.resident.name || '')}
+      ${room.photo ? `<div class="muted" style="font-size:12.5px;font-weight:500">${T('Make sure this is the right person.')}</div>` : ''}</div></div>
+    <div class="muted" style="margin-bottom:14px">${last ? T('Last check {ago} by {name}', { ago: CH.ago(last.ts), name: CH.esc(last.by_name) }) + ' – ' + CH.esc(T(last.outcome === 'ok' ? 'Resident OK' : last.outcome === 'attention' ? 'Needs attention' : 'Not in room')) : T('No check recorded in the last 12 hours.')}</div>
+    ${room.alerts.length ? `<div class="panel" style="padding:10px 12px;margin-bottom:10px;border-color:var(--crit);color:var(--crit)"><b>${T('Open alert:')}</b> ${CH.esc(CH.alertText(room.alerts[0]))} – ${T('handle it on the live monitor.')}</div>` : ''}
+    <button class="big ok" data-o="ok">✓ ${T('Resident OK')}<small>${T('Seen, comfortable, nothing to report')}</small></button>
+    <button class="big att" data-o="attention">⚠ ${T('Needs attention')}<small>${T('Something the team should know or follow up')}</small></button>
+    ${room.thresholds && room.thresholds.reposition_minutes ? `<button class="big" data-o="repositioned" style="background:var(--info-bg);border-color:var(--info)">🔄 ${T('Repositioned')}<small>${T('Turned onto the other side, sat up or moved in bed')}</small></button>` : ''}
+    <button class="big abs" data-o="absent">🚪 ${T('Not in room')}<small>${T('Room empty at this check')}</small></button>
+    <label style="margin-top:6px">${T('Note (needed for “Needs attention”)')}</label>
+    <textarea id="note" rows="2" style="width:100%" placeholder="${T('e.g. complained of knee pain, gave water, repositioned')}"></textarea>
+    <p class="muted" style="font-size:12px">${T('Signed in as {name}.', { name: CH.esc((CH.me || {}).name || '…') })} <a href="/">${T('Open the live monitor')}</a></p>`;
+  app.querySelectorAll('[data-o]').forEach(b => b.onclick = () => record(b.dataset.o, room));
+}
+async function record(outcome, room) {
+  const note = document.getElementById('note').value.trim();
+  if (outcome === 'attention' && !note) { CH.toast(T('Please write what needs attention'), true, 4000); document.getElementById('note').focus(); return; }
+  const body = { outcome, note };
+  try { await CH.api(`/api/rooms/${encodeURIComponent(room.id)}/checks`, { method: 'POST', body }); }
+  catch (e) {
+    if (e.status !== 428) return CH.toast(e.message, true);
+    const who = await CH.identify('Shared device – confirm who did the check.'); if (!who) return;
+    await CH.api(`/api/rooms/${encodeURIComponent(room.id)}/checks`, { method: 'POST', body: Object.assign(body, who) });
+  }
+  app.innerHTML = `<div class="done"><div class="tick">✅</div><h2>${T('Check recorded')}</h2>
+    <p>${T('Room {room}', { room: CH.esc(room.id) })} · ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</p>
+    <p class="muted">${T('Scan the next door.')} <a href="/">${T('Open the live monitor')}</a></p></div>`;
+  if (navigator.vibrate) navigator.vibrate(80);
+}
+CH.api('/api/summary').then(s => { CH.header('dash', s.facility, s.me); start(); }).catch(e => app.innerHTML = `<div class="empty">${CH.esc(e.message)}</div>`);
+</script>
+</body>
+</html>

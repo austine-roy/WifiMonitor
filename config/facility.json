@@ -1,0 +1,168 @@
+{
+  "facility": {
+    "name": "CareHub",
+    "timezone_note": "All times use the server's local clock",
+    "night_start": "21:30",
+    "night_end": "06:30",
+    "sleep_report_time": "07:00",
+    "digest_time": "08:00",
+    "digest_recipients": [
+      "administrator",
+      "head_nurse"
+    ],
+    "digest_channels": [
+      "email",
+      "telegram"
+    ]
+  },
+  "server": {
+    "host": "0.0.0.0",
+    "port": 8800,
+    "poll_interval_secs": 5,
+    "history_interval_secs": 15,
+    "retention_days": 30,
+    "database": "data/carehub.db",
+    "dashboard_token_env": "CAREHUB_TOKEN"
+  },
+  "defaults": {
+    "source": "esp32",
+    "ruview_token_env": "RUVIEW_API_TOKEN",
+    "thresholds": {
+      "hr_high_warn": 110,
+      "hr_high_crit": 130,
+      "hr_low_warn": 50,
+      "hr_low_crit": 40,
+      "br_high_warn": 24,
+      "br_high_crit": 30,
+      "br_low_warn": 10,
+      "br_low_crit": 6,
+      "apnea_bpm": 4,
+      "warn_sustain_secs": 120,
+      "crit_sustain_secs": 45,
+      "apnea_sustain_secs": 20,
+      "clear_secs": 60,
+      "min_confidence": 0.5,
+      "inactivity_day_minutes": 120,
+      "out_of_room_night_minutes": 30,
+      "offline_secs": 120,
+      "poor_sleep_min_hours": 4.5,
+      "poor_sleep_min_efficiency": 0.7,
+      "poor_sleep_max_wake_episodes": 6,
+      "poor_sleep_max_apnea_per_hour": 15
+    }
+  },
+  "contacts": {
+    "floor_nurse_1": {
+      "name": "Floor 1 Nurse Station",
+      "telegram_chat_id": "",
+      "phone": "",
+      "email": ""
+    },
+    "head_nurse": {
+      "name": "Head Nurse",
+      "telegram_chat_id": "",
+      "phone": "",
+      "email": ""
+    },
+    "duty_doctor": {
+      "name": "Duty Doctor",
+      "telegram_chat_id": "",
+      "phone": "",
+      "email": ""
+    },
+    "administrator": {
+      "name": "Administrator",
+      "telegram_chat_id": "",
+      "phone": "",
+      "email": ""
+    }
+  },
+  "escalation": {
+    "critical": [
+      {
+        "after_secs": 0,
+        "notify": [
+          "@floor",
+          "head_nurse"
+        ],
+        "channels": [
+          "dashboard",
+          "telegram",
+          "sms"
+        ]
+      },
+      {
+        "after_secs": 120,
+        "notify": [
+          "duty_doctor",
+          "head_nurse"
+        ],
+        "channels": [
+          "telegram",
+          "sms",
+          "voice"
+        ]
+      },
+      {
+        "after_secs": 300,
+        "notify": [
+          "administrator",
+          "duty_doctor"
+        ],
+        "channels": [
+          "telegram",
+          "sms",
+          "voice",
+          "email"
+        ]
+      }
+    ],
+    "warning": [
+      {
+        "after_secs": 0,
+        "notify": [
+          "@floor"
+        ],
+        "channels": [
+          "dashboard",
+          "telegram"
+        ]
+      },
+      {
+        "after_secs": 900,
+        "notify": [
+          "head_nurse"
+        ],
+        "channels": [
+          "telegram",
+          "email"
+        ]
+      }
+    ],
+    "info": [
+      {
+        "after_secs": 0,
+        "notify": [
+          "@floor"
+        ],
+        "channels": [
+          "dashboard"
+        ]
+      }
+    ],
+    "repeat_critical_secs": 300
+  },
+  "floors": {
+    "1": {
+      "contact": "floor_nurse_1"
+    }
+  },
+  "rooms": [
+    {
+      "id": "107",
+      "floor": "1",
+      "source": "esp32",
+      "resident": {}
+    }
+  ]
+}

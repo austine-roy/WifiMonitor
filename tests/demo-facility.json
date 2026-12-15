@@ -1,0 +1,326 @@
+{
+  "facility": {
+    "name": "Sunrise Elder Care Home",
+    "timezone_note": "All times use the server's local clock",
+    "night_start": "21:30",
+    "night_end": "06:30",
+    "sleep_report_time": "07:00",
+    "digest_time": "08:00",
+    "digest_recipients": [
+      "administrator",
+      "head_nurse"
+    ],
+    "digest_channels": [
+      "email",
+      "telegram"
+    ]
+  },
+  "server": {
+    "host": "0.0.0.0",
+    "port": 8800,
+    "poll_interval_secs": 5,
+    "history_interval_secs": 15,
+    "retention_days": 30,
+    "database": "data/carehub.db",
+    "dashboard_token_env": "CAREHUB_TOKEN"
+  },
+  "defaults": {
+    "source": "simulate",
+    "ruview_token_env": "RUVIEW_API_TOKEN",
+    "thresholds": {
+      "hr_high_warn": 110,
+      "hr_high_crit": 130,
+      "hr_low_warn": 50,
+      "hr_low_crit": 40,
+      "br_high_warn": 24,
+      "br_high_crit": 30,
+      "br_low_warn": 10,
+      "br_low_crit": 6,
+      "apnea_bpm": 4,
+      "warn_sustain_secs": 120,
+      "crit_sustain_secs": 45,
+      "apnea_sustain_secs": 20,
+      "clear_secs": 60,
+      "min_confidence": 0.5,
+      "inactivity_day_minutes": 120,
+      "out_of_room_night_minutes": 30,
+      "offline_secs": 120,
+      "poor_sleep_min_hours": 4.5,
+      "poor_sleep_min_efficiency": 0.7,
+      "poor_sleep_max_wake_episodes": 6,
+      "poor_sleep_max_apnea_per_hour": 15
+    }
+  },
+  "contacts": {
+    "floor_nurse_1": {
+      "name": "Floor 1 Nurse Station",
+      "telegram_chat_id": "",
+      "phone": "",
+      "email": ""
+    },
+    "floor_nurse_2": {
+      "name": "Floor 2 Nurse Station",
+      "telegram_chat_id": "",
+      "phone": "",
+      "email": ""
+    },
+    "head_nurse": {
+      "name": "Head Nurse",
+      "telegram_chat_id": "",
+      "phone": "",
+      "email": ""
+    },
+    "duty_doctor": {
+      "name": "Duty Doctor",
+      "telegram_chat_id": "",
+      "phone": "",
+      "email": ""
+    },
+    "administrator": {
+      "name": "Administrator",
+      "telegram_chat_id": "",
+      "phone": "",
+      "email": ""
+    }
+  },
+  "escalation": {
+    "critical": [
+      {
+        "after_secs": 0,
+        "notify": [
+          "@floor",
+          "head_nurse"
+        ],
+        "channels": [
+          "dashboard",
+          "telegram",
+          "sms"
+        ]
+      },
+      {
+        "after_secs": 120,
+        "notify": [
+          "duty_doctor",
+          "head_nurse"
+        ],
+        "channels": [
+          "telegram",
+          "sms",
+          "voice"
+        ]
+      },
+      {
+        "after_secs": 300,
+        "notify": [
+          "administrator",
+          "duty_doctor"
+        ],
+        "channels": [
+          "telegram",
+          "sms",
+          "voice",
+          "email"
+        ]
+      }
+    ],
+    "warning": [
+      {
+        "after_secs": 0,
+        "notify": [
+          "@floor"
+        ],
+        "channels": [
+          "dashboard",
+          "telegram"
+        ]
+      },
+      {
+        "after_secs": 900,
+        "notify": [
+          "head_nurse"
+        ],
+        "channels": [
+          "telegram",
+          "email"
+        ]
+      }
+    ],
+    "info": [
+      {
+        "after_secs": 0,
+        "notify": [
+          "@floor"
+        ],
+        "channels": [
+          "dashboard"
+        ]
+      }
+    ],
+    "repeat_critical_secs": 300
+  },
+  "floors": {
+    "1": {
+      "contact": "floor_nurse_1"
+    },
+    "2": {
+      "contact": "floor_nurse_2"
+    }
+  },
+  "rooms": [
+    {
+      "id": "101",
+      "floor": "1",
+      "resident": {
+        "name": "Kamala Devi",
+        "age": 82,
+        "conditions": [
+          "hypertension"
+        ]
+      },
+      "ruview_url": "http://192.168.10.101:3000"
+    },
+    {
+      "id": "102",
+      "floor": "1",
+      "resident": {
+        "name": "Ramesh Iyer",
+        "age": 79,
+        "conditions": [
+          "COPD"
+        ]
+      },
+      "ruview_url": "http://192.168.10.102:3000",
+      "thresholds": {
+        "br_high_warn": 26,
+        "br_high_crit": 32
+      }
+    },
+    {
+      "id": "103",
+      "floor": "1",
+      "resident": {
+        "name": "Lakshmi Nair",
+        "age": 88,
+        "conditions": [
+          "dementia"
+        ]
+      },
+      "ruview_url": "http://192.168.10.103:3000",
+      "thresholds": {
+        "out_of_room_night_minutes": 15
+      }
+    },
+    {
+      "id": "104",
+      "floor": "1",
+      "resident": {
+        "name": "Joseph Fernandes",
+        "age": 75,
+        "conditions": [
+          "sleep apnea"
+        ]
+      },
+      "ruview_url": "http://192.168.10.104:3000"
+    },
+    {
+      "id": "105",
+      "floor": "1",
+      "resident": {
+        "name": "Sarala Menon",
+        "age": 84,
+        "conditions": [
+          "atrial fibrillation"
+        ]
+      },
+      "ruview_url": "http://192.168.10.105:3000",
+      "thresholds": {
+        "hr_high_warn": 115
+      }
+    },
+    {
+      "id": "106",
+      "floor": "1",
+      "resident": {
+        "name": "Abdul Rahman",
+        "age": 81,
+        "conditions": [
+          "diabetes"
+        ]
+      },
+      "ruview_url": "http://192.168.10.106:3000"
+    },
+    {
+      "id": "201",
+      "floor": "2",
+      "resident": {
+        "name": "Meera Kulkarni",
+        "age": 90,
+        "conditions": [
+          "heart failure"
+        ]
+      },
+      "ruview_url": "http://192.168.10.201:3000",
+      "thresholds": {
+        "hr_low_warn": 55
+      }
+    },
+    {
+      "id": "202",
+      "floor": "2",
+      "resident": {
+        "name": "Gopal Rao",
+        "age": 77,
+        "conditions": []
+      },
+      "ruview_url": "http://192.168.10.202:3000"
+    },
+    {
+      "id": "203",
+      "floor": "2",
+      "resident": {
+        "name": "Anita Sharma",
+        "age": 86,
+        "conditions": [
+          "Parkinson's"
+        ]
+      },
+      "ruview_url": "http://192.168.10.203:3000"
+    },
+    {
+      "id": "204",
+      "floor": "2",
+      "resident": {
+        "name": "Thomas Mathew",
+        "age": 83,
+        "conditions": [
+          "asthma"
+        ]
+      },
+      "ruview_url": "http://192.168.10.204:3000"
+    },
+    {
+      "id": "205",
+      "floor": "2",
+      "resident": {
+        "name": "Usha Pillai",
+        "age": 80,
+        "conditions": [
+          "insomnia"
+        ]
+      },
+      "ruview_url": "http://192.168.10.205:3000"
+    },
+    {
+      "id": "206",
+      "floor": "2",
+      "resident": {
+        "name": "Krishnan Das",
+        "age": 92,
+        "conditions": [
+          "fall risk"
+        ]
+      },
+      "ruview_url": "http://192.168.10.206:3000"
+    }
+  ]
+}

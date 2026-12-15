@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0d2433">
+<title>CareHub – Help</title>
+<script src="/theme.js"></script>
+<script src="/i18n.js"></script>
+<link rel="stylesheet" href="/app.css">
+<link rel="icon" href="/favicon.svg">
+<link rel="manifest" href="/manifest.webmanifest">
+<style>
+  .page{max-width:820px;margin:0 auto;padding:16px 18px 60px}
+  .page h2{font-size:19px;margin:26px 0 8px}
+  .page h3{font-size:15px;margin:16px 0 4px}
+  .page p,.page li{font-size:15px;line-height:1.55}
+  .toc{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0 4px}
+  .toc a{padding:5px 10px;border:1px solid var(--line);border-radius:999px;text-decoration:none;background:var(--panel);font-size:13px}
+  .steps{counter-reset:s;list-style:none;padding:0}
+  .steps li{counter-increment:s;position:relative;padding:10px 12px 10px 46px;margin:6px 0;background:var(--panel);border:1px solid var(--line);border-radius:10px}
+  .steps li::before{content:counter(s);position:absolute;left:12px;top:9px;width:24px;height:24px;border-radius:50%;background:var(--accent);color:#fff;font-weight:700;text-align:center;line-height:24px;font-size:13px}
+  .col{display:grid;grid-template-columns:auto 1fr;gap:6px 12px;align-items:center;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px}
+  .sw{width:18px;height:18px;border-radius:4px}
+  .tip{background:var(--info-bg);border-radius:10px;padding:10px 12px;margin:10px 0}
+  details{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin:6px 0}
+  summary{cursor:pointer;font-weight:600}
+  kbd{border:1px solid var(--line);border-bottom-width:2px;border-radius:4px;padding:0 5px;font-size:12px}
+</style>
+</head>
+<body>
+<div class="page">
+  <h1 style="margin:6px 0 0;font-size:24px">How to use CareHub</h1>
+  <p class="muted" style="margin-top:4px">CareHub watches each resident's room with contact-free sensors and tells staff when someone may need help.
+    It does not replace rounds or clinical judgement.</p>
+  <div class="toc"><a href="#alert">🚨 An alert came</a><a href="#colours">🎨 Colours</a><a href="#shift">🟢 Start my shift</a><a href="#phone">📱 Alerts on my phone</a>
+    <a href="#room">🛏 A resident's details</a><a href="#handover">📋 Handover</a><a href="#family">👪 Families</a><a href="#faq">❔ Questions</a><a href="#setup">⚙️ For managers</a></div>
+
+  <h2 id="alert">🚨 An alert came – what do I do?</h2>
+  <ol class="steps">
+    <li><b>Look at the red bar</b> at the top or the red room card: it says the room, the resident and what was detected (for example “Fall detected”).</li>
+    <li><b>Tap “✋ I'm going”.</b> Everyone now sees that you are on your way, and the alarm stops going to more people.</li>
+    <li><b>Go to the room and help the resident.</b> Trust what you see – sensors can be wrong in both directions.</li>
+    <li><b>Tap “✔ Close alert”</b> and choose what happened (for example “Helped up – no injury”). Add a short detail if useful.</li>
+    <li>If something happened that the next shift should know, add a <b>shift note</b> on the room (it appears in the handover).</li>
+  </ol>
+  <div class="tip">💡 Nobody answers? After a few minutes CareHub alerts <b>more staff</b> (shown as “⏫ more staff alerted”), and keeps reminding until someone responds.
+    A red banner saying <b>“Connection lost”</b> means this screen is <b>not</b> receiving alerts – check the WiFi and continue manual rounds.</div>
+
+  <h2 id="colours">🎨 What the colours mean</h2>
+  <div class="col">
+    <span class="sw" style="background:var(--ok)"></span><span><b>Green</b> – all fine.</span>
+    <span class="sw" style="background:var(--warn)"></span><span><b>Orange</b> – needs a look soon (for example breathing a bit fast, up and about at night for a long time).</span>
+    <span class="sw" style="background:var(--crit)"></span><span><b>Red, blinking</b> – emergency, go now (fall, breathing stopped, call button, very high or low heart rate).</span>
+    <span class="sw" style="background:var(--off)"></span><span><b>Grey</b> – the room's sensor is not reporting. Check on the resident in person and tell the manager.</span>
+  </div>
+  <p>Room cards also show <b>😴 Asleep</b>, <b>Awake</b> or <b>Out of room</b>, and the heart and breathing rate. <b>💬</b> means a family member sent a message.</p>
+
+  <h2 id="shift">🟢 Start and end my shift</h2>
+  <p>Tap <b>⚪ Start shift</b> at the top and choose your floor (or all floors). Alerts for your floor now reach your phone.
+    When you leave, tap <b>🟢 On duty</b> → <b>End my shift</b>. If you forget, the shift ends by itself after 14 hours.
+    If an emergency is still unanswered after the second reminder, off-duty phones are woken too.</p>
+
+  <h2 id="phone">📱 Get alerts on my phone</h2>
+  <ol class="steps">
+    <li>Open CareHub on your phone using the <b>secure address</b> (it starts with <code>https://</code> – ask your manager).
+      The first time, install the care home's certificate as your manager explains.</li>
+    <li><b>iPhone:</b> tap Share → <b>Add to Home Screen</b>, then open CareHub from the new icon. <b>Android:</b> menu ⋮ → <b>Install app</b>.</li>
+    <li>Sign in, then tap <b>📱 Get alerts on this device</b> and allow notifications. A test message arrives.</li>
+    <li>Start your shift (see above). Done – emergencies now arrive even when CareHub is closed.</li>
+  </ol>
+
+  <h2 id="room">🛏 See a resident's details</h2>
+  <p>Tap a room card. You see the resident's alerts with quick buttons, charts of heart rate, breathing and movement (6 hours, 24 hours or 3 days),
+    shift notes, sleep of recent nights, and family messages. <b>📄 Weekly report</b> makes a printable summary for the family or doctor.
+    Search for a resident with the search box (or press <kbd>/</kbd>).</p>
+
+  <h2 id="handover">📋 Shift handover</h2>
+  <p>Open <b>Handover</b> at the top, choose your floor and period, and print it. Residents who need attention are listed first,
+    with every alert of the shift, who responded and how fast, and the shift notes.</p>
+
+  <h2 id="family">👪 Families</h2>
+  <p>A senior nurse or manager can invite a relative from the room (<b>Family</b> section), after the resident agrees. The relative gets a private page with
+    last night's sleep and how active the resident was, and can send messages to the care team. They never see alerts or live location –
+    please tell families about incidents yourself.</p>
+
+  <h2 id="faq">❔ Questions</h2>
+  <details><summary>The heart rate shows “–”. Is something wrong?</summary><p>No value is shown when the resident is out of the room, moving a lot, or the sensor is not sure. That is normal.</p></details>
+  <details><summary>An alert was wrong (false alarm). What do I do?</summary><p>Close it with “Sensor false alarm”. If it happens often in one room, tell the manager – the alert limits for that resident can be adjusted.</p></details>
+  <details><summary>I'm on a shared nurse-station screen. Why does it ask for my name and PIN?</summary><p>So the log shows who responded. Your PIN is never shown on screen.</p></details>
+  <details><summary>The screen went dark.</summary><p>That is night mode, so the screen doesn't glare at night. Switch with the 🌓 button at the top.</p></details>
+  <details><summary>I forgot my PIN.</summary><p>Ask a manager: Admin → Staff accounts → Edit / reset PIN.</p></details>
+
+  <h2 id="setup">⚙️ For managers – setting CareHub up</h2>
+  <p>The dashboard shows a <b>🚀 Getting started</b> checklist to admins until everything is set up. In short:</p>
+  <ol class="steps">
+    <li><b>Rooms & residents</b> (Admin): add each room with the resident's name and conditions.</li>
+    <li><b>Sensors</b>: plug in a CareHub Room Node in each room and enter the WiFi, server address and room number on its setup page – the room appears by itself.</li>
+    <li><b>Staff accounts</b>: one per person, with a PIN. Admins need a password of at least 8 characters.</li>
+    <li><b>Who gets alerted</b>: the phone, Telegram or e-mail of the nurse station or on-call senior, and when.</li>
+    <li><b>Phones</b>: every nurse turns on alerts on their phone (see above).</li>
+    <li id="https"><b>Secure address (HTTPS)</b>: needed for phone alerts – your IT person runs it with <code>docker compose --profile https up -d</code>.</li>
+    <li id="security"><b>Sensor key</b>: <code>CAREHUB_NODE_KEY</code> in the <code>.env</code> file, and the same key on every sensor's setup page.</li>
+    <li><b>Backups</b>: they run every night; add an encrypted copy on a USB disk or NAS (Admin → System health).</li>
+  </ol>
+  <p class="muted" style="margin-top:20px">CareHub is not a medical device. Readings are estimates from contact-free sensors and can be wrong. <a href="/">Back to the live monitor</a></p>
+</div>
+<script src="/common.js"></script>
+<script>
+CH.api('/api/summary').then(s => CH.header('help', s.facility, s.me)).catch(() => { });
+</script>
+</body>
+</html>

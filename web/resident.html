@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0d2433">
+<title>CareHub – Resident report</title>
+<script src="/theme.js"></script>
+<script src="/i18n.js"></script>
+<link rel="stylesheet" href="/app.css">
+<link rel="icon" href="/favicon.svg">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/icon-192.png">
+<style>
+  .page{padding:14px 20px;max-width:1000px;margin:0 auto}
+  .bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:12px}
+  .rep-h{display:flex;justify-content:space-between;align-items:flex-end;gap:12px;margin:6px 0 12px;flex-wrap:wrap}
+  .rep-h h2{margin:0;font-size:22px}
+  .obs{list-style:none;margin:0;padding:0}
+  .obs li{padding:7px 10px 7px 12px;margin:5px 0;border-left:4px solid;border-radius:4px;font-size:14px}
+  .obs .concern{border-color:var(--crit);background:var(--crit-bg)}
+  .obs .watch{border-color:var(--warn);background:var(--warn-bg)}
+  .obs .good{border-color:var(--ok);background:var(--ok-bg)}
+  .kpi .d{font-size:12px;font-weight:600;margin-top:2px}
+  .up{color:var(--crit)} .down{color:var(--ok)} .flat{color:var(--muted)}
+  .two{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+  .soft{color:var(--muted);font-size:12.5px;margin-bottom:2px}
+  .panel h3{margin:0 0 8px;font-size:14px}
+  .panel.sec{padding:12px 14px;margin-bottom:12px}
+  .small-t td,.small-t th{padding:4px 6px;font-size:12px}
+  .note{border-left:3px solid var(--accent);padding:3px 8px;margin:4px 0;font-size:13px;background:var(--panel-2)}
+  .note .m{color:var(--muted);font-size:11px}
+  .sens{font-size:13px;background:var(--info-bg);border-color:transparent} .sens div{margin:2px 0}
+  .disc{font-size:11px;color:var(--muted);margin:16px 0}
+  @media (max-width:800px){.two{grid-template-columns:1fr}.grid4{grid-template-columns:1fr 1fr}}
+  @media print{.page{padding:0;max-width:none}.sec{break-inside:avoid}.two{grid-template-columns:1fr 1fr!important}}
+</style>
+</head>
+<body>
+<div class="page">
+  <div class="bar noprint">
+    <b>Resident</b><select id="room"></select>
+    <b>Period</b><select id="days"><option value="7" selected>last 7 days</option><option value="14">last 14 days</option><option value="30">last 30 days</option></select>
+    <span style="margin-left:auto" class="row"><button onclick="load()">Refresh</button>
+      <button onclick="fhir()" title="Standard health-record file (FHIR R4 JSON) for a GP or hospital system – senior/admin only">⬇ FHIR for doctor</button>
+      <button class="primary" onclick="window.print()">🖨 Print / PDF</button></span>
+  </div>
+  <div id="out"><div class="empty">Loading…</div></div>
+</div>
+<script src="/common.js"></script>
+<script>
+let R = null, TW = 26;
+async function loadTrends() {
+  const room = document.getElementById('room').value, box = document.getElementById('trendBody');
+  const t = await CH.api(`/api/rooms/${encodeURIComponent(room)}/trends?weeks=${TW}`);
+  document.querySelectorAll('#longterm .range button').forEach(b => b.classList.toggle('primary', b.textContent.startsWith({ 13: '3', 26: '6', 52: '12' }[TW])));
+  if (t.weeks.length < 3) { box.innerHTML = 'Not enough history yet – trends appear after a few weeks of data.'; return; }
+  const x = w => new Date(w.week + 'T12:00').getTime() / 1000, opt = { xfmt: v => new Date(v * 1000).toLocaleDateString([], { day: 'numeric', month: 'short' }), gap: 15 * 86400 };
+  const hrx = R && R.sensing && !R.sensing.hr_reliable;
+  box.innerHTML = `${t.changes.length ? `<ul class="obs" style="margin-bottom:10px">${t.changes.map(c => `<li class="${c.level}">📉 ${CH.esc(c.text)}</li>`).join('')}</ul>`
+      : '<div style="margin-bottom:8px">No slow changes: the last 4 weeks look like the 2 months before. ✅</div>'}
+    <div class="two"><div><div class="soft">Activity (movement %)</div><canvas id="tAct"></canvas></div>
+      <div><div class="soft">Sleep (hours per night)</div><canvas id="tSleep"></canvas></div>
+      <div><div class="soft">Resting heart rate, 00–05 h${hrx ? ' (experimental)' : ''}</div><canvas id="tHr"></canvas></div>
+      <div><div class="soft">Time in room (%)</div><canvas id="tRoom"></canvas></div></div>`;
+  box.classList.remove('muted');
+  CH.lineChart(document.getElementById('tAct'), [{ name: 'Activity', color: '#0f6f8f', points: t.weeks.map(w => [x(w), w.activity]) }], { ...opt, ymin: 0, height: 140 });
+  CH.lineChart(document.getElementById('tSleep'), [{ name: 'Sleep', color: '#5b4bc4', points: t.weeks.map(w => [x(w), w.sleep_hours]) }], { ...opt, height: 140 });
+  CH.lineChart(document.getElementById('tHr'), [{ name: 'Resting HR', color: '#c01c28', points: t.weeks.map(w => [x(w), w.night_hr]) }], { ...opt, height: 140 });
+  CH.lineChart(document.getElementById('tRoom'), [{ name: 'In room', color: '#98a2b3', points: t.weeks.map(w => [x(w), w.in_room != null ? w.in_room * 100 : null]) }], { ...opt, ymin: 0, ymax: 100, height: 140 });
+}
+const SEVB = { critical: 'b-crit', warning: 'b-warn', info: 'b-info' };
+const dayTs = d => new Date(d + 'T12:00:00').getTime() / 1000;
+const dayFmt = x => new Date(x * 1000).toLocaleDateString([], { day: 'numeric', month: 'short' });
+
+// delta badge; `bad` = which direction is a worsening (+1 higher is worse, -1 lower is worse, 0 neutral)
+function delta(cur, prev, unit, digits = 0, bad = 0) {
+  if (cur == null || prev == null) return '<div class="d flat">no earlier data</div>';
+  const d = cur - prev;
+  if (Math.abs(d) < Math.pow(10, -digits) / 2) return '<div class="d flat">same as before</div>';
+  const cls = bad === 0 ? 'flat' : (Math.sign(d) === bad ? 'up' : 'down');
+  return `<div class="d ${cls}">${d > 0 ? '▲' : '▼'} ${Math.abs(d).toFixed(digits)}${unit} vs previous ${R.days} days</div>`;
+}
+
+async function load() {
+  const room = document.getElementById('room').value, days = document.getElementById('days').value;
+  history.replaceState(null, '', `/resident?room=${encodeURIComponent(room)}&days=${days}`);
+  R = await CH.api(`/api/rooms/${encodeURIComponent(room)}/summary?days=${days}`);
+  render();
+  loadTrends().catch(() => { const b = document.getElementById('trendBody'); if (b) b.textContent = 'Trends unavailable.'; });
+}
+
+function render() {
+  const p = R.room.resident || {}, v = R.vitals, pv = R.prev_vitals, s = R.sleep, ps = R.prev_sleep;
+  const fmtD = ts => new Date(ts * 1000).toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' });
+  const z = R.zones || {};
+  const sens = R.sensing || { breathing: true, hr_reliable: true }, hrx = !sens.hr_reliable, nobr = !sens.breathing;
+  document.getElementById('out').innerHTML = `
+    <div class="rep-h"><div><h2>${CH.esc(p.name || 'Room ' + R.room.id)}</h2>
+      <div class="muted">Room ${CH.esc(R.room.id)} · Floor ${CH.esc(R.room.floor)}${p.age ? ' · ' + CH.esc(p.age) + ' yrs' : ''}${(p.conditions || []).length ? ' · ' + p.conditions.map(CH.esc).join(', ') : ''}</div></div>
+      <div class="muted" style="text-align:right">${CH.esc(R.facility)}<br>${fmtD(R.from_ts)} – ${fmtD(R.to_ts)} (${R.days} days)</div></div>
+
+    ${R.sensing && R.sensing.notes.length ? `<div class="panel sec sens"><h3>How this room is measured – ${CH.esc(R.sensing.label)}</h3>
+      ${R.sensing.notes.map(n => `<div>• ${CH.esc(n)}</div>`).join('')}</div>` : ''}
+    <div class="panel sec"><h3>Summary</h3><ul class="obs">${R.observations.map(o => `<li class="${o.level}">${CH.esc(o.text)}</li>`).join('')}</ul></div>
+
+    <div class="grid4" style="margin-bottom:12px">
+      <div class="panel kpi"><div class="l">Sleep / night</div><div class="v">${s.asleep_hours != null ? CH.fmtNum(s.asleep_hours, 1) + ' h' : '–'}</div>${delta(s.asleep_hours, ps.asleep_hours, ' h', 1, -1)}</div>
+      <div class="panel kpi"><div class="l">Sleep score</div><div class="v">${CH.fmtNum(s.score)}</div>${delta(s.score, ps.score, '', 0, -1)}</div>
+      <div class="panel kpi"><div class="l">Avg heart rate${hrx ? ' · experimental' : ''}</div><div class="v"${hrx ? ' style="color:var(--muted)"' : ''}>${CH.fmtNum(v.hr_avg)} <small class="muted">bpm</small></div>${hrx ? '<div class="d flat">plain-ESP32 estimate – not reliable</div>' : delta(v.hr_avg, pv.hr_avg, ' bpm', 0, 0)}</div>
+      <div class="panel kpi"><div class="l">Alerts</div><div class="v">${R.alerts.length}</div>${delta(R.alerts.length, R.prev_alert_count, '', 0, 1)}</div>
+    </div>
+
+    <div class="two">
+      <div class="panel sec"><h3>Sleep per night (hours asleep)</h3><canvas id="cSleep"></canvas></div>
+      <div class="panel sec"><h3>Heart rate – daily average and range${hrx ? ' <span class="muted" style="font-weight:500">(experimental on plain ESP32)</span>' : ''}</h3><canvas id="cHr"></canvas></div>
+      <div class="panel sec"><h3>Breathing – daily average (/min)</h3><canvas id="cBr"></canvas></div>
+      <div class="panel sec"><h3>Activity & time in room per day (%)</h3><canvas id="cAct"></canvas></div>
+    </div>
+
+    <div class="panel sec" id="longterm"><h3>Long-term trends – week by week <span class="range noprint" style="font-weight:400">
+      ${[[13, '3 months'], [26, '6 months'], [52, '12 months']].map(([w, l]) => `<button class="small ${TW === w ? 'primary' : ''}" onclick="TW=${w};loadTrends()">${l}</button>`).join(' ')}</span></h3>
+      <div id="trendBody" class="muted">Loading…</div></div>
+    <div class="panel sec"><h3>Sleep details</h3>${R.nights.length ? `<table class="small-t"><tr><th>Night</th><th>Score</th><th>Asleep</th><th>Fell asleep</th><th>Woke</th><th>Time to sleep</th><th>Longest sleep</th><th>Awakenings</th><th>Restless (moves/h)</th><th>Breathing pauses/h</th><th>HR / BR asleep</th></tr>
+      ${R.nights.map(n => `<tr><td>${CH.esc(n.night)}</td><td><span class="badge ${n.poor ? 'b-warn' : 'b-ok'}">${n.score ?? '–'}</span></td>
+        <td>${n.status === 'ok' ? CH.fmtNum(n.asleep_hours, 1) + ' h' + (n.sleep_method === 'movement' ? ' <span class="muted" title="estimated from stillness – no breathing data">~</span>' : '') : `<span class="muted">${n.status === 'no_presence_data' ? 'presence unknown' : 'too little data'}</span>`}</td><td>${CH.fmtTime(n.sleep_onset_ts)}</td><td>${CH.fmtTime(n.final_wake_ts)}</td>
+        <td>${n.latency_min != null ? n.latency_min + ' min' : '–'}</td><td>${n.longest_sleep_min != null ? (n.longest_sleep_min / 60).toFixed(1) + ' h' : '–'}</td>
+        <td>${n.wake_episodes ?? '–'}</td><td>${n.movements_per_hour ?? '–'}</td><td>${n.apnea_per_hour ?? '–'}</td><td>${hrx ? '–' : CH.fmtNum(n.sleep_hr_avg)} / ${CH.fmtNum(n.sleep_br_avg)}</td></tr>`).join('')}</table>`
+      : '<div class="muted">No sleep reports in this period.</div>'}
+      ${R.nights.some(n => n.sleep_method === 'movement') ? '<div class="muted" style="font-size:11px;margin-top:4px">~ = estimated from stillness at night (no breathing data from this sensor).</div>' : ''}</div>
+
+    <div class="two">
+      <div class="panel sec"><h3>Alerts (${R.alerts.length})</h3>
+        ${Object.keys(R.alerts_by_kind).length ? `<div style="margin-bottom:6px">${Object.entries(R.alerts_by_kind).map(([k, n]) => `<span class="badge b-info" style="margin:2px">${CH.esc(k)} × ${n}</span>`).join('')}</div>` : ''}
+        ${R.avg_ack_secs != null ? `<div class="muted" style="font-size:12px;margin-bottom:6px">Staff responded in ${CH.dur(R.avg_ack_secs)} on average.</div>` : ''}
+        ${R.alerts.length ? `<table class="small-t"><tr><th>When</th><th>Alert</th><th>Outcome</th></tr>${R.alerts.slice(-40).map(a => `<tr><td style="white-space:nowrap">${CH.fmtDT(a.opened_ts)}</td>
+          <td><span class="badge ${SEVB[a.severity]}">${a.severity[0].toUpperCase()}</span> ${CH.esc(a.message)}</td><td>${CH.esc(a.status === 'resolved' ? (a.note || 'resolved') : a.status)}</td></tr>`).join('')}</table>` : '<div class="muted">No alerts.</div>'}</div>
+      <div class="panel sec"><h3>Daily life</h3>
+        <div style="font-size:13px;line-height:1.7">
+          In the room <b>${v.presence_ratio != null ? Math.round(v.presence_ratio * 100) + '%' : '–'}</b> of the time · average activity <b>${CH.fmtNum(v.motion_avg)}%</b><br>
+          ${hrx ? '' : `Heart rate range <b>${CH.fmtNum(v.hr_min)}–${CH.fmtNum(v.hr_max)}</b> bpm · `}${nobr ? 'breathing not measured by this sensor' : `breathing <b>${CH.fmtNum(v.br_min)}–${CH.fmtNum(v.br_max)}</b> /min`}<br>
+          ${(t => t ? 'Time ' + t : '')([['bed', 'in bed'], ['chair', 'in chair'], ['room', 'moving about'], ['bathroom', 'in bathroom'], ['out', 'out of room'], ['floor', 'on the floor']]
+            .filter(([k]) => z[k] >= 600).map(([k, l]) => `${l} <b>${(z[k] / 3600).toFixed(1)} h</b>`).join(' · '))}
+        </div>
+        <h3 style="margin-top:12px">Staff notes (${R.notes.length})</h3>
+        ${R.notes.slice(0, 15).map(n => `<div class="note">${CH.esc(n.text)}<div class="m">${CH.esc(n.author)} · ${CH.fmtDT(n.ts)}</div></div>`).join('') || '<div class="muted" style="font-size:12px">none</div>'}
+      </div>
+    </div>
+    <div class="disc">Generated by CareHub ${new Date().toLocaleString()}. Measurements come from contact-free WiFi / radar sensing and are indicative only –
+      CareHub is not a medical device. Discuss any concern with the resident's doctor before acting on it.</div>`;
+
+  const x = { xmin: R.from_ts, xmax: R.to_ts, xfmt: dayFmt, gap: 2 * 86400 };
+  CH.barChart(document.getElementById('cSleep'), R.nights.map(n => n.night.slice(5)),
+    [{ name: 'Hours asleep', color: '#5b4bc4', values: R.nights.map(n => n.asleep_hours || 0) }], { height: 160 });
+  CH.lineChart(document.getElementById('cHr'), [
+    { name: 'Average', color: '#c01c28', points: R.daily.map(d => [dayTs(d.day), d.hr_avg]) },
+    { name: 'Min', color: '#f4a3a8', points: R.daily.map(d => [dayTs(d.day), d.hr_min]) },
+    { name: 'Max', color: '#f4a3a8', points: R.daily.map(d => [dayTs(d.day), d.hr_max]) }], x);
+  CH.lineChart(document.getElementById('cBr'), [{ name: 'Breathing', color: '#1d5fc0', points: R.daily.map(d => [dayTs(d.day), d.br_avg]) }], x);
+  CH.lineChart(document.getElementById('cAct'), [
+    { name: 'Activity', color: '#0f6f8f', points: R.daily.map(d => [dayTs(d.day), d.motion_avg]) },
+    { name: 'In room', color: '#98a2b3', points: R.daily.map(d => [dayTs(d.day), d.presence_ratio != null ? d.presence_ratio * 100 : null]) }], { ...x, ymin: 0, ymax: 100 });
+}
+
+async function fhir() {
+  const room = document.getElementById('room').value, days = document.getElementById('days').value;
+  if (!confirm(`Download room ${room}'s health data (${days} days) as a FHIR file?\n\nIt contains personal health information – only send it to the resident's doctor through a secure channel.`)) return;
+  const tok = CH.store.get('token', '');
+  const r = await fetch(`/api/rooms/${encodeURIComponent(room)}/fhir?days=${days}`, { credentials: 'same-origin', headers: tok ? { Authorization: 'Bearer ' + tok } : {} });
+  if (!r.ok) { let m = r.statusText; try { m = (await r.json()).error; } catch { } return CH.toast(m, true); }
+  const name = (r.headers.get('Content-Disposition') || '').match(/filename="([^"]+)"/)?.[1] || `carehub-${room}.fhir.json`;
+  const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(await r.blob()), download: name });
+  document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+}
+document.getElementById('room').onchange = load;
+document.getElementById('days').onchange = load;
+(async () => {
+  try {
+    const [s, rooms] = await Promise.all([CH.api('/api/summary'), CH.api('/api/rooms')]);
+    CH.header('report', s.facility, s.me);
+    const sel = document.getElementById('room'), qs = new URLSearchParams(location.search);
+    sel.innerHTML = rooms.map(r => `<option value="${CH.esc(r.id)}">${CH.esc(r.id)} – ${CH.esc((r.resident || {}).name || '')}</option>`).join('');
+    if (qs.get('room')) sel.value = qs.get('room');
+    if (['7', '14', '30'].includes(qs.get('days'))) document.getElementById('days').value = qs.get('days');
+    await load();
+  } catch (e) { document.getElementById('out').innerHTML = `<div class="empty">${CH.esc(e.message)}</div>`; }
+})();
+</script>
+</body>
+</html>

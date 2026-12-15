@@ -1,0 +1,124 @@
+# CareHub on Docker Engine
+#
+#   cp .env.example .env            # set tokens / notification secrets
+#   docker compose up -d --build    # CareHub only  ->  http://<server-ip>:8800
+#
+# Optional profiles:
+#   docker compose --profile mqtt up -d     # + Mosquitto broker for RuView's --mqtt publisher
+#   docker compose --profile ruview up -d   # + example RuView sensing servers (one per room)
+#   docker compose --profile https up -d    # + Caddy HTTPS proxy (needed for phone notifications)
+#                                           #   set CAREHUB_IP (server LAN IP) / CAREHUB_HOST in .env
+#   CAREHUB_SIMULATE=1 docker compose up -d # demo with simulated residents
+#
+# Linux servers: for zero-config ESP32 discovery (sensors with a blank server IP broadcast
+# on the LAN) use host networking:  docker compose -f docker-compose.yml -f docker-compose.host.yml up -d
+# Docker Desktop (macOS/Windows) can't receive LAN broadcasts – enter the server's LAN IP on each sensor.
+
+name: carehub
+
+services:
+  carehub:
+    build: .
+    image: carehub:latest
+    container_name: carehub
+    restart: unless-stopped
+    env_file:
+      - path: .env
+        required: false     # docker compose >= 2.24
+    environment:
+      TZ: ${TZ:-Asia/Kolkata}
+      CAREHUB_SIMULATE: ${CAREHUB_SIMULATE:-0}
+      CAREHUB_TRUST_PROXY: ${CAREHUB_TRUST_PROXY:-0}   # set 1 when using the https profile
+      CAREHUB_BACKUP_DIR: /app/backups
+    ports:
+      # dashboard + API. With the https profile set CAREHUB_BIND=127.0.0.1 so the LAN can only use HTTPS (Caddy
+      # reaches CareHub over the internal Docker network either way)
+      - "${CAREHUB_BIND:-0.0.0.0}:8800:8800/tcp"
+      - "5600:5600/udp"          # CareHub ESP32 sensors (normal WiFi)
+    # ---- hardening: nothing in the image can be changed, no root powers, bounded resources ----
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m,mode=1777
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+    pids_limit: 256
+    mem_limit: 512m
+    volumes:
+      - carehub-config:/app/config      # facility.json (edited from the Admin panel) + backups
+      - carehub-data:/app/data          # SQLite history, alerts, sleep reports, calibration
+      - ./backups:/app/backups          # nightly backups land on the host (survive `down -v`); Linux: chown 1000 backups
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "5" }
+
+  # ---- Firmware builder for the CareHub Room Node (ESP32) – nothing to install on your computer ----
+  #   bash firmware/docker-flash.sh            # build in Docker + flash the board on USB
+  #   docker compose --profile firmware run --rm firmware esp32   # build only -> firmware/dist/*.bin
+  firmware:
+    build: ./firmware/docker
+    image: carehub-firmware:latest
+    profiles: ["firmware"]
+    volumes:
+      - ./firmware:/fw
+      - pio-cache:/root/.platformio       # ESP32 toolchain, downloaded once
+
+  caddy:
+    image: caddy:2
+    container_name: carehub-https
+    profiles: ["https"]
+    restart: unless-stopped
+    depends_on: [carehub]
+    environment:
+      CAREHUB_IP: ${CAREHUB_IP:-127.0.0.1}
+      CAREHUB_HOST: ${CAREHUB_HOST:-carehub.local}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./docker/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+
+  mosquitto:
+    image: eclipse-mosquitto:2
+    container_name: carehub-mqtt
+    profiles: ["mqtt"]
+    restart: unless-stopped
+    ports:
+      - "1883:1883"
+    volumes:
+      - ./docker/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+      - mosquitto-data:/mosquitto/data
+
+  # ---- Example RuView sensing servers (one per room, each with its own ESP32-S3 nodes) ----
+  # Provision that room's RuView nodes with --target-ip <this server> --target-port <host UDP port>.
+  # In Admin -> Rooms set source "ruview" and URL http://ruview-101:3000 (container name).
+  ruview-101:
+    image: ruvnet/wifi-densepose:latest
+    profiles: ["ruview"]
+    restart: unless-stopped
+    environment:
+      RUVIEW_API_TOKEN: ${RUVIEW_API_TOKEN:-}
+      CSI_SOURCE: esp32
+      RUVIEW_UDP_ALLOW: ${RUVIEW_UDP_ALLOW:-0.0.0.0/0}
+    ports:
+      - "5101:5005/udp"
+  ruview-102:
+    image: ruvnet/wifi-densepose:latest
+    profiles: ["ruview"]
+    restart: unless-stopped
+    environment:
+      RUVIEW_API_TOKEN: ${RUVIEW_API_TOKEN:-}
+      CSI_SOURCE: esp32
+      RUVIEW_UDP_ALLOW: ${RUVIEW_UDP_ALLOW:-0.0.0.0/0}
+    ports:
+      - "5102:5005/udp"
+
+volumes:
+  pio-cache:
+  caddy-data:
+  caddy-config:
+  carehub-config:
+  carehub-data:
+  mosquitto-data:

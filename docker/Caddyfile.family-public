@@ -1,0 +1,20 @@
+# OPTIONAL – only if families should reach the portal from home (internet). Everything else stays LAN-only.
+# Use a real domain (e.g. family.sunrise-care.example) pointing at your router, forward 443 to this machine, and run
+# Caddy with this file (it gets a public certificate automatically). Only the family page, its API and the static
+# files it needs are passed through; the staff dashboard, admin, sensor and alert APIs answer 404 from the internet.
+{$CAREHUB_FAMILY_DOMAIN} {
+	encode gzip
+	@family path /family /family.html /api/family/* /theme.js /app.css /common.js /favicon.svg /icon-192.png /sw.js
+	handle @family {
+		reverse_proxy carehub:8800 {
+			header_up X-Forwarded-Proto https
+		}
+	}
+	handle {
+		respond "Not found" 404
+	}
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		-Server
+	}
+}

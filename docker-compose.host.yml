@@ -1,0 +1,5 @@
+# Linux only: host networking so CareHub receives ESP32 LAN broadcasts (sensors with a blank server IP).
+services:
+  carehub:
+    network_mode: host
+    ports: !reset []

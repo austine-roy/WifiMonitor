@@ -1,0 +1,20 @@
+data/
+config/backups/
+.env
+__pycache__/
+*.pyc
+firmware/.pio/
+firmware/dist/
+firmware/*.log
+backups/
+
+# Local workspace files and exports
+.claude/
+Claude outputs/
+.DS_Store
+.env.*
+!.env.example
+*.db
+*.db-wal
+*.db-shm
+*.pem

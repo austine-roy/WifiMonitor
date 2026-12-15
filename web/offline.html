@@ -1,0 +1,8 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CareHub – offline</title><link rel="stylesheet" href="/app.css"></head>
+<body style="display:flex;min-height:100vh;align-items:center;justify-content:center;background:#c01c28;color:#fff;text-align:center;padding:20px">
+<div><div style="font-size:48px">⚠️</div><h1>CareHub server unreachable</h1>
+<p style="font-size:17px;max-width:420px">This device is <b>not receiving alerts</b>. Check WiFi, or tell the nurse station / IT now.<br>Continue manual rounds until the connection is back.</p>
+<button onclick="location.reload()" style="font-size:17px;padding:10px 20px">Try again</button></div>
+<script>setInterval(() => fetch('/health', { cache: 'no-store' }).then(r => r.ok && location.replace('/')).catch(() => {}), 5000);</script>
+</body></html>

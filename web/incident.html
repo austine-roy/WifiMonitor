@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0d2433">
+<title>CareHub – Incident report</title>
+<script src="/theme.js"></script>
+<script src="/i18n.js"></script>
+<link rel="stylesheet" href="/app.css">
+<link rel="icon" href="/favicon.svg">
+<style>
+  .page{max-width:820px;margin:0 auto;padding:14px 16px 60px}
+  .sec{padding:14px 16px;margin-bottom:12px}
+  .sec h3{margin:0 0 10px;font-size:15px}
+  .q{margin:10px 0 4px;font-weight:600;font-size:14px}
+  .opts{display:flex;flex-wrap:wrap;gap:6px}
+  .opts label{display:inline-flex;gap:6px;align-items:center;padding:7px 11px;border:1px solid var(--line);border-radius:999px;
+    font-weight:500;color:var(--ink);font-size:13.5px;margin:0;cursor:pointer;background:var(--panel)}
+  .opts input{margin:0}
+  .opts label:has(input:checked){border-color:var(--accent);background:var(--info-bg)}
+  textarea,input[type=text],input[type=datetime-local]{width:100%}
+  .auto{font-size:13px;line-height:1.6}
+  .auto b{display:inline-block;min-width:170px;color:var(--muted);font-weight:600}
+  .miss{background:var(--warn-bg);color:var(--warn);border-radius:8px;padding:8px 12px;margin:8px 0;font-size:13.5px}
+  .st{font-size:12px}
+  .bar{position:sticky;bottom:0;background:var(--bg);padding:10px 0;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  @media print{.bar,.noprint{display:none!important}.opts label{border:0;padding:0 8px 0 0}.opts label:not(:has(input:checked)){display:none}
+    .sec{break-inside:avoid;box-shadow:none}}
+</style>
+</head>
+<body>
+<div class="page" id="app"><div class="empty">Loading…</div></div>
+<script src="/common.js"></script>
+<script>
+const id = new URLSearchParams(location.search).get('id');
+let I = null, META = null, saveT = null, dirty = false;
+const app = document.getElementById('app');
+const radio = (name, val, opts) => `<div class="opts">${opts.map(([v, l]) => `<label><input type="radio" name="${name}" value="${CH.esc(String(v))}" ${String(val) === String(v) ? 'checked' : ''}>${CH.esc(l)}</label>`).join('')}</div>`;
+const checks = (name, vals, opts) => `<div class="opts">${opts.map(o => `<label><input type="checkbox" name="${name}" value="${CH.esc(o)}" ${(vals || []).includes(o) ? 'checked' : ''}>${CH.esc(o)}</label>`).join('')}</div>`;
+const dtv = ts => ts ? new Date(ts * 1000 - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16) : '';
+const YN = [[true, 'Yes'], [false, 'No']];
+
+function render() {
+  const d = I.data, e = d.event, inj = d.injuries, act = d.actions, a = d.auto, ro = I.status !== 'draft';
+  const fmtV = v => v && v.samples ? `heart ${CH.fmtNum(v.heart_bpm)} bpm · breathing ${CH.fmtNum(v.breathing_bpm)} /min` : 'no readings';
+  app.innerHTML = `
+    <div class="row" style="margin-bottom:10px">${CH.avatar({ id: I.room_id, photo: I.photo }, 52)}<div><h2 style="margin:0">Incident report #${I.id}</h2>
+      <div class="muted">Room ${CH.esc(I.room_id)} · ${CH.esc(I.resident.name || a.resident || '')} · ${CH.fmtDT(e.when_ts)}</div></div>
+      <span class="badge ${I.status === 'reviewed' ? 'b-ok' : I.status === 'submitted' ? 'b-info' : 'b-warn'}" style="margin-left:auto">${I.status}</span></div>
+    <div class="panel sec"><h3>What CareHub recorded</h3><div class="auto">
+      ${a.alert ? `<div><b>Alert</b>${CH.esc(a.alert)} at ${CH.fmtTime(a.when_ts)}</div>` : ''}
+      ${a.acknowledged_by ? `<div><b>Responded</b>${CH.esc(a.acknowledged_by)} after ${CH.dur(a.response_secs)}</div>` : ''}
+      ${a.closed_note ? `<div><b>Closed with</b>${CH.esc(a.closed_note)}</div>` : ''}
+      <div><b>Where (sensors)</b>${CH.esc(a.sensor_zone || 'not known')}${a.sensor_posture ? ' · ' + CH.esc(a.sensor_posture) : ''}</div>
+      <div><b>30 min before</b>${fmtV(a.vitals_30min_before)}</div><div><b>30 min after</b>${fmtV(a.vitals_30min_after)}</div>
+      <div><b>Staff on shift</b>${CH.esc((a.staff_on_shift || []).map(s => s.name).join(', ') || 'nobody had started a shift')}</div></div></div>
+    <fieldset ${ro ? 'disabled' : ''} style="border:0;padding:0;margin:0">
+    <div class="panel sec"><h3>1 · What happened</h3>
+      <div class="q">Type of incident</div>${radio('kind', e.kind, Object.entries(META.kinds))}
+      <div class="q">When</div><input type="datetime-local" name="when" value="${dtv(e.when_ts)}" style="max-width:260px">
+      <div class="q">Was it seen happening?</div>${radio('witnessed', e.witnessed, [['yes', 'Yes, staff saw it'], ['no', 'No – found afterwards'], ['unknown', 'Not sure']])}
+      <div class="q">Where</div>${radio('location', e.location, [['bed', 'By the bed'], ['chair', 'Chair'], ['room', 'In the room'], ['bathroom', 'Bathroom'], ['corridor', 'Corridor'], ['out of room', 'Elsewhere']])}
+      <div class="q">How the resident was found</div>${radio('position_found', e.position_found, [['floor', 'On the floor'], ['bed', 'In bed'], ['chair', 'In chair'], ['standing', 'Standing'], ['other', 'Other']])}
+      <div class="q">Describe what happened, in your own words *</div><textarea name="description" rows="3" placeholder="e.g. Found sitting on the floor next to the bed at 03:10, said she was going to the toilet.">${CH.esc(e.description || '')}</textarea></div>
+    <div class="panel sec"><h3>2 · Injuries and condition</h3>
+      <div class="q">Any injury? *</div>${radio('none', inj.none, [[true, 'No injury seen'], [false, 'Yes, injured']])}
+      <div class="q">Injuries (where and what)</div><textarea name="injury_list" rows="2" placeholder="e.g. small bruise left hip; skin tear right forearm">${CH.esc((inj.list || []).join('\n'))}</textarea>
+      <div class="q">Did the head hit anything? *</div>${radio('head_injury', inj.head_injury, YN)}
+      <div class="q">Was the resident conscious and responding normally? *</div>${radio('conscious', inj.conscious, YN)}
+      <div class="q">Pain (what the resident said)</div><input type="text" name="pain" value="${CH.esc(inj.pain || '')}"></div>
+    <div class="panel sec"><h3>3 · What was done</h3>
+      <div class="q">First aid / help given</div><textarea name="first_aid" rows="2">${CH.esc(act.first_aid || '')}</textarea>
+      <div class="q">Checks afterwards (observations, neuro checks…)</div><textarea name="observations_after" rows="2">${CH.esc(act.observations_after || '')}</textarea>
+      <div class="row" style="gap:16px;flex-wrap:wrap"><div><div class="q">Doctor informed at</div><input type="datetime-local" name="doctor_ts" value="${dtv(act.doctor_informed_ts)}"></div>
+        <div><div class="q">Family informed at</div><input type="datetime-local" name="family_ts" value="${dtv(act.family_informed_ts)}"></div></div>
+      <div class="q">Transferred to hospital? *</div>${radio('hospital', act.hospital, YN)}
+      <div class="q">Anything else</div><textarea name="act_other" rows="2">${CH.esc(act.other || '')}</textarea></div>
+    <div class="panel sec"><h3>4 · Why it may have happened</h3>
+      ${checks('causes', d.causes.list, META.causes)}
+      <div class="q">Other</div><input type="text" name="cause_other" value="${CH.esc(d.causes.other || '')}"></div>
+    <div class="panel sec"><h3>5 · What changes now</h3>
+      ${checks('follow', d.follow_up.list, META.follow_up)}
+      <div class="q">Other</div><input type="text" name="follow_other" value="${CH.esc(d.follow_up.other || '')}"></div>
+    </fieldset>
+    ${d.review ? `<div class="panel sec"><h3>Senior review</h3><div>${CH.esc(d.review.comment || '(no comment)')}</div>
+      <div class="muted st">${CH.esc(d.review.by)} · ${CH.fmtDT(d.review.ts)}</div></div>` : ''}
+    ${I.status === 'submitted' && I.can_review ? `<div class="panel sec noprint"><h3>Senior review</h3>
+      <textarea id="rev" rows="2" placeholder="Review comment: agreed actions, risk assessment updated…"></textarea>
+      <button class="primary" style="margin-top:8px" onclick="reviewIt()">✔ Mark as reviewed</button></div>` : ''}
+    <div class="bar noprint">
+      ${I.status === 'draft' ? `<button class="primary" onclick="submitIt()">Submit report</button><span class="muted st" id="saved">Changes are saved automatically.</span>` : ''}
+      <button onclick="window.print()">🖨 Print</button><a class="btn" href="/">Back to live monitor</a></div>
+    <div id="miss"></div>
+    <p class="muted st">Signed by ${CH.esc(I.created_by || '')}${I.submitted_by ? ` · submitted by ${CH.esc(I.submitted_by)}` : ''}${I.reviewed_by ? ` · reviewed by ${CH.esc(I.reviewed_by)}` : ''}. CareHub readings are contact-free estimates.</p>`;
+  showMissing(I.missing);
+  if (I.status === 'draft') app.querySelectorAll('input,textarea').forEach(el => el.addEventListener(el.type === 'radio' || el.type === 'checkbox' || el.type === 'datetime-local' ? 'change' : 'input', () => { dirty = true; clearTimeout(saveT); saveT = setTimeout(save, 800); }));
+}
+function showMissing(m) {
+  document.getElementById('miss').innerHTML = m && m.length && I.status === 'draft'
+    ? `<div class="miss">Still needed before submitting:<ul style="margin:4px 0 0">${m.map(x => `<li>${CH.esc(x)}</li>`).join('')}</ul></div>` : '';
+}
+function collect() {
+  const v = n => (app.querySelector(`[name="${n}"]`) || {}).value || '';
+  const r = n => { const x = app.querySelector(`[name="${n}"]:checked`); return x ? x.value : null; };
+  const yn = n => { const x = r(n); return x === null ? null : x === 'true'; };
+  const ts = n => v(n) ? new Date(v(n)).getTime() / 1000 : null;
+  const many = n => [...app.querySelectorAll(`[name="${n}"]:checked`)].map(x => x.value);
+  return {
+    event: { kind: r('kind') || I.data.event.kind, when_ts: ts('when') || I.data.event.when_ts, witnessed: r('witnessed'), location: r('location') || '',
+      position_found: r('position_found') || '', description: v('description') },
+    injuries: { none: yn('none'), list: v('injury_list').split('\n').map(s => s.trim()).filter(Boolean), head_injury: yn('head_injury'), conscious: yn('conscious'), pain: v('pain') },
+    actions: { first_aid: v('first_aid'), observations_after: v('observations_after'), doctor_informed_ts: ts('doctor_ts'), family_informed_ts: ts('family_ts'), hospital: yn('hospital'), other: v('act_other') },
+    causes: { list: many('causes'), other: v('cause_other') }, follow_up: { list: many('follow'), other: v('follow_other') },
+  };
+}
+async function save() {
+  if (!dirty) return;
+  dirty = false;
+  try { const r = await CH.api('/api/incidents/' + id, { method: 'PUT', body: { data: collect() } }); I.missing = r.missing; showMissing(r.missing);
+    const s = document.getElementById('saved'); if (s) s.textContent = '✓ Saved ' + new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }); }
+  catch (e) { CH.toast('Not saved: ' + e.message, true); }
+}
+async function submitIt() {
+  clearTimeout(saveT);
+  const body = { data: collect() };
+  try { await CH.api(`/api/incidents/${id}/submit`, { method: 'POST', body }); }
+  catch (e) {
+    if (e.status !== 428) return CH.toast(e.message, true, 10000);
+    const who = await CH.identify('Shared screen – confirm who is submitting this report.'); if (!who) return;
+    try { await CH.api(`/api/incidents/${id}/submit`, { method: 'POST', body: Object.assign(body, who) }); } catch (e2) { return CH.toast(e2.message, true, 10000); }
+  }
+  CH.toast('✓ Report submitted – a senior will review it'); load();
+}
+async function reviewIt() {
+  try { await CH.api(`/api/incidents/${id}/review`, { method: 'POST', body: { comment: document.getElementById('rev').value } }); CH.toast('✓ Reviewed'); load(); }
+  catch (e) { CH.toast(e.message, true); }
+}
+async function load() { [I, META] = await Promise.all([CH.api('/api/incidents/' + id), META || CH.api('/api/incidents/meta')]); render(); }
+window.addEventListener('beforeunload', () => { if (dirty) save(); });
+CH.api('/api/summary').then(s => { CH.header('dash', s.facility, s.me); return load(); })
+  .catch(e => app.innerHTML = `<div class="empty">${CH.esc(e.message)}</div>`);
+</script>
+</body>
+</html>
